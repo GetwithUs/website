@@ -5,13 +5,18 @@ import BlogScene3D from "@/components/three/BlogScene3D";
 import Container from "@/components/ui/Container";
 import EmptyState from "@/components/ui/EmptyState";
 import { pageMetadata } from "@/lib/seo";
-import { listPublishedPage } from "@/features/blog/service";
+import { hasPublishedPosts, listPublishedPage } from "@/features/blog/service";
 
-export const metadata: Metadata = pageMetadata({
-  title: "Blog",
-  description: "Insights on software development, mobile apps, AI automation, and digital marketing from the GetwithUs team.",
-  path: "/blog",
-});
+/** Kept out of search results while there is nothing to read; the nav and sitemap hide it too. */
+export async function generateMetadata(): Promise<Metadata> {
+  const metadata = pageMetadata({
+    title: "Blog",
+    description: "Insights on software development, mobile apps, AI automation, and digital marketing from the GetwithUs team.",
+    path: "/blog",
+  });
+  if (await hasPublishedPosts()) return metadata;
+  return { ...metadata, robots: { index: false, follow: true } };
+}
 
 export const instant = false;
 

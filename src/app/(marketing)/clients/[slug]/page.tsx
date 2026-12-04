@@ -30,11 +30,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const client = await getClientBySlug(slug);
 
   if (!client) {
-    return { title: "Client Not Found | GetwithUs" };
+    return { title: "Client not found" };
   }
 
   return pageMetadata({
-    title: `${client.name} Case Study | GetwithUs`,
+    title: `${client.name} case study`,
     description: `${client.tagline}. See how GetwithUs delivered ${client.industry} software solutions.`,
     path: `/clients/${client.slug}`,
   });
@@ -48,7 +48,7 @@ export default async function ClientDetailPage({ params }: Props) {
     notFound();
   }
 
-  const nextClient = await getNextClient(client.displayOrder);
+  const nextClient = await getNextClient(client.slug);
 
   // Compute duration
   let durationStr = "Ongoing";
@@ -133,30 +133,24 @@ export default async function ClientDetailPage({ params }: Props) {
           )}
         </div>
 
-        {/* Key Metrics / Result Highlights */}
+        {/* Outcomes: free text from the admin, so no label that claims each one is a metric. */}
         {client.resultHighlights && client.resultHighlights.length > 0 && (
           <div className="mt-12">
-            <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">
-              Outcome Highlights
-            </h2>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">Outcomes</h2>
+            <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {client.resultHighlights.map((stat, idx) => (
-                <div
+                <li
                   key={idx}
-                  className="rounded-card border border-line bg-card p-6 shadow-sm"
+                  className="flex gap-3 rounded-card border border-line bg-card p-6 shadow-sm"
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="size-2 rounded-full bg-accent" />
-                    <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-                      Impact Metric
-                    </span>
-                  </div>
-                  <p className="mt-3 font-display text-lg font-bold text-ink sm:text-xl">
-                    {stat}
-                  </p>
-                </div>
+                  <span
+                    aria-hidden="true"
+                    className="mt-2.5 size-2 shrink-0 rounded-full bg-accent"
+                  />
+                  <p className="font-display text-lg font-bold text-ink sm:text-xl">{stat}</p>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         )}
 

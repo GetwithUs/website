@@ -8,9 +8,9 @@ import { listPublishedClients } from "@/features/clients/service";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Clients & Trusted Partners | GetwithUs",
+  title: "Clients",
   description:
-    "Explore the businesses and organizations GetwithUs has partnered with to build digital products, websites, apps, and automations.",
+    "Businesses GetwithUs has built websites, apps and automations for, with what we built for each.",
   path: "/clients",
 });
 
@@ -29,14 +29,13 @@ export default async function ClientsPage() {
       <Container>
         <div className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-line bg-bg-soft px-3.5 py-1 text-xs font-semibold text-accent">
-            Verified Client Engagements
+            Clients
           </div>
           <h1 className="mt-4 font-display text-4xl font-extrabold tracking-tight text-ink sm:text-5xl md:text-6xl">
             Software built for teams that move fast
           </h1>
           <p className="mt-4 text-lg text-body sm:text-xl">
-            From growing startups to multi-location enterprises, see how GetwithUs delivers
-            measurable engineering outcomes.
+            See what we built for each client, and why.
           </p>
         </div>
 
@@ -51,7 +50,7 @@ export default async function ClientsPage() {
         <div className="mt-16 sm:mt-24">
           <div className="mb-8">
             <h2 className="font-display text-2xl font-bold text-ink sm:text-3xl">
-              All Client Engagements
+              All clients
             </h2>
             <p className="mt-1 text-sm text-body">
               Browse by industry, tech stack, or delivered services.
