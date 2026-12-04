@@ -1,8 +1,8 @@
-import { revalidateTag } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { CLIENTS_TAG, upsertMilestones } from "@/features/clients/service";
 import { milestonesReplaceSchema } from "@/features/clients/schema";
+import { expireTag } from "@/lib/revalidate";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,7 +30,7 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
         sortOrder: m.sortOrder ?? i,
       })),
     );
-    revalidateTag(CLIENTS_TAG, "max");
+    expireTag(CLIENTS_TAG);
     return NextResponse.json({ milestones });
   } catch (error) {
     return NextResponse.json(

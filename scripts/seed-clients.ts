@@ -1,3 +1,8 @@
+/**
+ * Sample clients for local development: made-up businesses with invented quotes and numbers.
+ * They are inserted as drafts so they can never appear on the public site by accident (they once
+ * reached the live sitemap). Never publish them; real clients are added in /admin/clients.
+ */
 import "./load-env";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -32,7 +37,7 @@ async function main() {
       endDate: new Date("2025-09-15"),
       isFeatured: true,
       displayOrder: 1,
-      status: "published",
+      status: "draft",
     })
     .onConflictDoNothing()
     .returning();
@@ -95,7 +100,7 @@ async function main() {
       endDate: new Date("2025-07-30"),
       isFeatured: true,
       displayOrder: 2,
-      status: "published",
+      status: "draft",
     })
     .onConflictDoNothing()
     .returning();
@@ -158,7 +163,7 @@ async function main() {
       endDate: new Date("2025-05-20"),
       isFeatured: true,
       displayOrder: 3,
-      status: "published",
+      status: "draft",
     })
     .onConflictDoNothing()
     .returning();
@@ -221,7 +226,7 @@ async function main() {
       endDate: new Date("2025-11-10"),
       isFeatured: false,
       displayOrder: 4,
-      status: "published",
+      status: "draft",
     })
     .onConflictDoNothing()
     .returning();
@@ -277,7 +282,7 @@ async function main() {
       endDate: new Date("2025-08-20"),
       isFeatured: false,
       displayOrder: 5,
-      status: "published",
+      status: "draft",
     })
     .onConflictDoNothing()
     .returning();
@@ -338,7 +343,7 @@ async function main() {
       endDate: new Date("2025-03-31"),
       isFeatured: false,
       displayOrder: 6,
-      status: "published",
+      status: "draft",
     })
     .onConflictDoNothing()
     .returning();
@@ -379,7 +384,7 @@ async function main() {
       .onConflictDoNothing();
   }
 
-  console.log("6 demo clients seeded.");
+  console.log("6 sample clients added as drafts (never publish them).");
   await sql.end();
 }
 

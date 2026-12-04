@@ -1,8 +1,9 @@
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { CLIENTS_TAG, createClient, slugify, uniqueSlug } from "@/features/clients/service";
 import { clientCreateSchema } from "@/features/clients/schema";
+import { expireTag } from "@/lib/revalidate";
 
 /** Admin only. Public reads go through the cached service. */
 export async function POST(req: NextRequest) {
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
       startDate: data.startDate ? new Date(data.startDate) : null,
       endDate: data.endDate ? new Date(data.endDate) : null,
     });
-    revalidateTag(CLIENTS_TAG, "max");
+    expireTag(CLIENTS_TAG);
     revalidatePath("/");
     revalidatePath("/clients");
     return NextResponse.json({ client }, { status: 201 });

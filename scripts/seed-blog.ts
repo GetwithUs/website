@@ -1,3 +1,8 @@
+/**
+ * Adds the starter blog posts. It writes straight to the database, so the public pages keep
+ * their cached copies for up to an hour. To show the posts at once, open each one in /admin/blog
+ * and save it, or redeploy.
+ */
 import "./load-env";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";

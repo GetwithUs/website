@@ -7,6 +7,7 @@ import {
   CLIENTS_NAV_LABEL,
   CLIENTS_SECTION_HEADING,
   CLIENTS_SECTION_SUBTEXT,
+  CLIENTS_STATS_MIN,
 } from "@/content/clients";
 import { getClientStats, listFeaturedClients, listPublishedClients } from "@/features/clients/service";
 
@@ -54,33 +55,35 @@ export default async function ClientsSection() {
             {CLIENTS_SECTION_SUBTEXT}
           </p>
 
-          {/* Live Counters */}
-          <div className="mt-10 grid grid-cols-3 gap-4 border-y border-white/10 py-6 sm:gap-8">
-            <div>
-              <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
-                {stats.clientCount}+
+          {/* Counters: only once there are enough clients, and exact (no "+"). */}
+          {stats.clientCount >= CLIENTS_STATS_MIN && (
+            <div className="mt-10 grid grid-cols-3 gap-4 border-y border-white/10 py-6 sm:gap-8">
+              <div>
+                <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
+                  {stats.clientCount}
+                </div>
+                <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
+                  Clients Served
+                </div>
               </div>
-              <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
-                Clients Served
+              <div>
+                <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
+                  {stats.projectCount}
+                </div>
+                <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
+                  Projects Delivered
+                </div>
+              </div>
+              <div>
+                <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
+                  {stats.yearsOfExperience}
+                </div>
+                <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
+                  {stats.yearsOfExperience === 1 ? "Year" : "Years"} of work
+                </div>
               </div>
             </div>
-            <div>
-              <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
-                {stats.projectCount}+
-              </div>
-              <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
-                Projects Delivered
-              </div>
-            </div>
-            <div>
-              <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
-                {stats.yearsOfExperience}+
-              </div>
-              <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
-                Years Experience
-              </div>
-            </div>
-          </div>
+          )}
         </div>
 
         {/* 3D Scene */}

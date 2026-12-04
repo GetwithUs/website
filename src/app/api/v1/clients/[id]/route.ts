@@ -1,4 +1,4 @@
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/features/admin/auth";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@/features/clients/service";
 import { clientWriteSchema } from "@/features/clients/schema";
 import { deleteClientImage } from "@/features/clients/blob";
+import { expireTag } from "@/lib/revalidate";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -46,7 +47,7 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
       startDate: data.startDate ? new Date(data.startDate) : data.startDate === null ? null : undefined,
       endDate: data.endDate ? new Date(data.endDate) : data.endDate === null ? null : undefined,
     });
-    revalidateTag(CLIENTS_TAG, "max");
+    expireTag(CLIENTS_TAG);
     revalidatePath("/");
     revalidatePath("/clients");
     if (client?.slug) revalidatePath(`/clients/${client.slug}`);
@@ -81,7 +82,7 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
   ]);
 
   const deleted = await deleteClient(id);
-  revalidateTag(CLIENTS_TAG, "max");
+  expireTag(CLIENTS_TAG);
   revalidatePath("/");
   revalidatePath("/clients");
   if (deleted?.slug) revalidatePath(`/clients/${deleted.slug}`);

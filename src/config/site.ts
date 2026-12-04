@@ -64,19 +64,25 @@ type NavLink = {
   label: string;
   href: string;
   /** Shown only while a published case study exists. */ needsWork?: boolean;
+  /** Shown only while a published blog post exists. */ needsPosts?: boolean;
 };
 
 /** Header links after "Services". The footer's Company column reuses them. */
 const primaryNav: readonly NavLink[] = [
   { label: "Process", href: "/process" },
   { label: "Clients", href: "/clients" },
-  { label: "Blog", href: "/blog" },
+  { label: "Blog", href: "/blog", needsPosts: true },
   { label: "Work", href: "/work", needsWork: true },
   { label: "About", href: "/about" },
   { label: "Contact", href: "/contact" },
 ];
 
-/** Drops the Work link while there is no published case study. */
-export function visibleNav(hasWork: boolean): NavLink[] {
-  return primaryNav.filter((link) => hasWork || !link.needsWork);
+/**
+ * Drops the Work link while there is no published case study, and the Blog link while there is
+ * no published post.
+ */
+export function visibleNav(hasWork: boolean, hasPosts: boolean): NavLink[] {
+  return primaryNav.filter(
+    (link) => (hasWork || !link.needsWork) && (hasPosts || !link.needsPosts),
+  );
 }

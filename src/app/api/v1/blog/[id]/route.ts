@@ -1,4 +1,4 @@
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { deleteBlogImage } from "@/features/blog/blob";
@@ -10,6 +10,7 @@ import {
   uniqueSlug,
   updatePost,
 } from "@/features/blog/service";
+import { expireTag } from "@/lib/revalidate";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,7 +19,7 @@ function unauthorized() {
 }
 
 async function revalidateBlog(...slugs: (string | null | undefined)[]) {
-  revalidateTag(BLOG_TAG, "max");
+  expireTag(BLOG_TAG);
   revalidatePath("/");
   revalidatePath("/blog");
   for (const slug of slugs) {

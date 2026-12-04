@@ -97,6 +97,11 @@ export function latestPosts(): Promise<BlogPost[]> {
   return cachedPublished(3);
 }
 
+/** Whether any post is published. The header and footer show the Blog link only then. */
+export async function hasPublishedPosts(): Promise<boolean> {
+  return (await cachedPublished(3)).length > 0;
+}
+
 export function listPublishedPage(page: number): Promise<{
   posts: BlogPost[];
   total: number;

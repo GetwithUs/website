@@ -6,14 +6,15 @@ import Container from "@/components/ui/Container";
 import Logo from "@/components/ui/Logo";
 import { visibleNav } from "@/config/site";
 import { serviceLines } from "@/content/services/catalog";
+import { hasPublishedPosts } from "@/features/blog/service";
 import { getPublishedCaseStudies } from "@/features/case-studies/getPublishedCaseStudies";
 
 /**
  * Sticky header on a blurred, translucent surface: logo, the navigation with
  * the services mega menu, the theme switch, and the primary action.
  */
-export default function Header() {
-  const links = visibleNav(getPublishedCaseStudies().length > 0);
+export default async function Header() {
+  const links = visibleNav(getPublishedCaseStudies().length > 0, await hasPublishedPosts());
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-hdr backdrop-blur-md">
       <Container className="flex h-[var(--header-h)] items-center justify-between gap-5">
