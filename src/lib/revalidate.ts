@@ -8,3 +8,12 @@ import { revalidateTag } from "next/cache";
 export function expireTag(tag: string): void {
   revalidateTag(tag, { expire: 0 });
 }
+
+/**
+ * Whether a write changes what the public site shows: the item was published before it or is
+ * published after it. Saving a draft changes nothing public, and the blog tag reaches every page
+ * through the header's Blog link, so draft saves must not expire it.
+ */
+export function touchesPublicSite(before?: string | null, after?: string | null): boolean {
+  return before === "published" || after === "published";
+}

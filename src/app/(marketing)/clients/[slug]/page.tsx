@@ -30,11 +30,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const client = await getClientBySlug(slug);
 
   if (!client) {
-    return { title: "Client Not Found | GetwithUs" };
+    return { title: "Client not found" };
   }
 
   return pageMetadata({
-    title: `${client.name} Case Study | GetwithUs`,
+    title: `${client.name} case study`,
     description: `${client.tagline}. See how GetwithUs delivered ${client.industry} software solutions.`,
     path: `/clients/${client.slug}`,
   });
@@ -48,7 +48,7 @@ export default async function ClientDetailPage({ params }: Props) {
     notFound();
   }
 
-  const nextClient = await getNextClient(client.displayOrder);
+  const nextClient = await getNextClient(client.slug);
 
   // Compute duration
   let durationStr = "Ongoing";

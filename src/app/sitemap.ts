@@ -13,9 +13,15 @@ import {
 } from "@/content/pages";
 import { allServicePages } from "@/content/services";
 import { getPublishedCaseStudies } from "@/features/case-studies/getPublishedCaseStudies";
-import { listPublishedPosts } from "@/features/blog/service";
-import { listPublishedClients } from "@/features/clients/service";
+import { listPostSitemapEntries } from "@/features/blog/service";
+import { listClientSitemapEntries } from "@/features/clients/service";
 import { absoluteUrl } from "@/lib/seo";
+
+/** The most recent of these dates as an ISO string, or undefined when there are none. */
+function newest(dates: Date[]): string | undefined {
+  if (dates.length === 0) return undefined;
+  return new Date(Math.max(...dates.map((date) => date.getTime()))).toISOString();
+}
 
 /**
  * Every public page with the date its content last changed. /work appears once a study is
@@ -32,14 +38,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified: updated,
   });
   const studies = getPublishedCaseStudies();
-  const posts = await listPublishedPosts(1000).catch(() => []);
-  const clients = await listPublishedClients(1000).catch(() => []);
-  const blogUpdated = posts[0]
-    ? (posts[0].updatedAt ?? posts[0].publishedAt ?? posts[0].createdAt).toISOString()
-    : undefined;
-  const clientsUpdated = clients[0]
-    ? (clients[0].updatedAt ?? clients[0].createdAt).toISOString()
-    : "2026-11-20";
+  // The services catch their own errors (a failure is cached for minutes, not hours).
+  const [posts, clients] = await Promise.all([
+    listPostSitemapEntries(),
+    listClientSitemapEntries(),
+  ]);
+  const blogUpdated = newest(posts.map((post) => post.lastModified));
+  const clientsUpdated = newest(clients.map((client) => client.updatedAt)) ?? "2026-11-20";
 
   return [
     entry(homePage.path, homePage.updated),
@@ -48,17 +53,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     entry(processPage.path, processPage.updated),
     entry("/clients", clientsUpdated),
     ...clients.map((client) =>
-      entry(`/clients/${client.slug}`, (client.updatedAt ?? client.createdAt).toISOString()),
+      entry(`/clients/${client.slug}`, client.updatedAt.toISOString()),
     ),
     ...(blogUpdated
       ? [
           entry("/blog", blogUpdated),
-          ...posts.map((post) =>
-            entry(
-              `/blog/${post.slug}`,
-              (post.updatedAt ?? post.publishedAt ?? post.createdAt).toISOString(),
-            ),
-          ),
+          ...posts.map((post) => entry(`/blog/${post.slug}`, post.lastModified.toISOString())),
         ]
       : []),
     ...(studies.length

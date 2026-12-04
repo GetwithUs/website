@@ -9,7 +9,7 @@ import {
 } from "@/features/clients/service";
 import { clientWriteSchema } from "@/features/clients/schema";
 import { deleteClientImage } from "@/features/clients/blob";
-import { expireTag } from "@/lib/revalidate";
+import { expireTag, touchesPublicSite } from "@/lib/revalidate";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -27,19 +27,12 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  // If logo or cover changed, delete old blob
   const existing = await getClientById(id);
   if (!existing) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   const data = parsed.data;
-  if (data.logoUrl !== undefined && data.logoUrl !== existing.logoUrl) {
-    await deleteClientImage(existing.logoUrl);
-  }
-  if (data.coverImageUrl !== undefined && data.coverImageUrl !== existing.coverImageUrl) {
-    await deleteClientImage(existing.coverImageUrl);
-  }
 
   try {
     const client = await updateClient(id, {
@@ -47,10 +40,22 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
       startDate: data.startDate ? new Date(data.startDate) : data.startDate === null ? null : undefined,
       endDate: data.endDate ? new Date(data.endDate) : data.endDate === null ? null : undefined,
     });
-    expireTag(CLIENTS_TAG);
-    revalidatePath("/");
-    revalidatePath("/clients");
-    if (client?.slug) revalidatePath(`/clients/${client.slug}`);
+    if (!client) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (touchesPublicSite(existing.status, client.status)) {
+      expireTag(CLIENTS_TAG);
+      revalidatePath("/");
+      revalidatePath("/clients");
+      revalidatePath(`/clients/${existing.slug}`);
+      if (client.slug !== existing.slug) revalidatePath(`/clients/${client.slug}`);
+    }
+    // Only now that the row points at the new images are the replaced ones removed, so a failed
+    // update never leaves the client linking to deleted files. Cleanup is best effort.
+    if (data.logoUrl !== undefined && data.logoUrl !== existing.logoUrl) {
+      await deleteClientImage(existing.logoUrl);
+    }
+    if (data.coverImageUrl !== undefined && data.coverImageUrl !== existing.coverImageUrl) {
+      await deleteClientImage(existing.coverImageUrl);
+    }
     return NextResponse.json({ client });
   } catch (error) {
     return NextResponse.json(
@@ -75,16 +80,18 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  // Delete blob images first (best effort)
+  // Remove the row first, so a failed delete never leaves a client linking to deleted images.
+  const deleted = await deleteClient(id);
+  if (touchesPublicSite(existing.status)) {
+    expireTag(CLIENTS_TAG);
+    revalidatePath("/");
+    revalidatePath("/clients");
+    revalidatePath(`/clients/${existing.slug}`);
+  }
+  // Then its images, best effort.
   await Promise.all([
     deleteClientImage(existing.logoUrl),
     deleteClientImage(existing.coverImageUrl),
   ]);
-
-  const deleted = await deleteClient(id);
-  expireTag(CLIENTS_TAG);
-  revalidatePath("/");
-  revalidatePath("/clients");
-  if (deleted?.slug) revalidatePath(`/clients/${deleted.slug}`);
   return NextResponse.json({ deleted });
 }

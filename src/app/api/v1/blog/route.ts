@@ -3,7 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { BLOG_TAG, createPost, slugify, uniqueSlug } from "@/features/blog/service";
 import { blogCreateSchema } from "@/features/blog/schema";
-import { expireTag } from "@/lib/revalidate";
+import { expireTag, touchesPublicSite } from "@/lib/revalidate";
 
 /** Admin only. Public reads go through the cached service, never this route. */
 export async function POST(req: NextRequest) {
@@ -32,10 +32,13 @@ export async function POST(req: NextRequest) {
       status: data.status ?? "draft",
       publishedAt: data.status === "published" ? now : null,
     });
-    expireTag(BLOG_TAG);
-    revalidatePath("/");
-    revalidatePath("/blog");
-    revalidatePath(`/blog/${post.slug}`);
+    // A new draft changes nothing public.
+    if (touchesPublicSite(null, post.status)) {
+      expireTag(BLOG_TAG);
+      revalidatePath("/");
+      revalidatePath("/blog");
+      revalidatePath(`/blog/${post.slug}`);
+    }
     return NextResponse.json({ post }, { status: 201 });
   } catch (error) {
     return NextResponse.json(

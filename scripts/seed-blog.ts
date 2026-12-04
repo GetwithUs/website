@@ -1,12 +1,16 @@
 /**
- * Adds the starter blog posts. It writes straight to the database, so the public pages keep
- * their cached copies for up to an hour. To show the posts at once, open each one in /admin/blog
- * and save it, or redeploy.
+ * Adds the starter blog posts as drafts. Publish each one from /admin/blog when it is ready:
+ * publishing there refreshes the site, whereas this script writes straight to the database.
  */
 import "./load-env";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "../src/server/db/schema";
+
+if (process.env.NODE_ENV === "production") {
+  console.error("Refusing to seed: NODE_ENV is production.");
+  process.exit(1);
+}
 
 const sql = postgres(process.env.DATABASE_URL!, { prepare: false });
 const db = drizzle(sql, { schema });
@@ -44,8 +48,8 @@ If your business gets repetitive WhatsApp queries, this is one of the fastest au
       `.trim(),
       author: "GetwithUs",
       tags: ["automation", "WhatsApp"],
-      status: "published",
-      publishedAt: new Date("2026-11-15"),
+      status: "draft",
+      publishedAt: null,
       seoTitle: "WhatsApp bot for retail | GetwithUs",
       seoDescription: "How GetwithUs automated retail support with a WhatsApp bot.",
     })
@@ -84,8 +88,8 @@ See our [web development service](/services/web-development) for what we build.
       `.trim(),
       author: "GetwithUs",
       tags: ["web", "Next.js"],
-      status: "published",
-      publishedAt: new Date("2026-11-10"),
+      status: "draft",
+      publishedAt: null,
     })
     .onConflictDoNothing();
 
@@ -120,12 +124,12 @@ We give fixed-price quotes in writing. [Start with a brief](/start) and we will 
       `.trim(),
       author: "GetwithUs",
       tags: ["mobile", "costs"],
-      status: "published",
-      publishedAt: new Date("2026-11-05"),
+      status: "draft",
+      publishedAt: null,
     })
     .onConflictDoNothing();
 
-  console.log("3 test blog posts seeded.");
+  console.log("3 starter posts added as drafts. Publish them from /admin/blog.");
   await sql.end();
 }
 

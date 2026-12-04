@@ -16,35 +16,44 @@ export { slugify };
 
 // ---------------------------------------------------------------------------
 // Public cached reads - invalidated by CLIENTS_TAG
+//
+// A successful read is cached for hours. A failed one (the database is down or timing out)
+// caches its empty fallback for minutes only, so an outage never hides the clients, or turns a
+// case study into a 404, for long. One cacheLife call runs per path (see the cacheLife docs,
+// "Conditional cache lifetimes").
 // ---------------------------------------------------------------------------
 
 async function cachedPublished(limit: number): Promise<Client[]> {
   "use cache";
-  cacheLife("hours");
   cacheTag(CLIENTS_TAG);
   try {
-    return await db
+    const rows = await db
       .select()
       .from(clients)
       .where(eq(clients.status, "published"))
       .orderBy(asc(clients.displayOrder), asc(clients.createdAt))
       .limit(limit);
+    cacheLife("hours");
+    return rows;
   } catch {
+    cacheLife("minutes");
     return [];
   }
 }
 
 async function cachedFeatured(): Promise<Client[]> {
   "use cache";
-  cacheLife("hours");
   cacheTag(CLIENTS_TAG);
   try {
-    return await db
+    const rows = await db
       .select()
       .from(clients)
       .where(and(eq(clients.status, "published"), eq(clients.isFeatured, true)))
       .orderBy(asc(clients.displayOrder), asc(clients.createdAt));
+    cacheLife("hours");
+    return rows;
   } catch {
+    cacheLife("minutes");
     return [];
   }
 }
@@ -54,7 +63,6 @@ async function cachedBySlug(slug: string): Promise<
   | null
 > {
   "use cache";
-  cacheLife("hours");
   cacheTag(CLIENTS_TAG);
   try {
     const rows = await db
@@ -63,21 +71,23 @@ async function cachedBySlug(slug: string): Promise<
       .where(and(eq(clients.slug, slug), eq(clients.status, "published")))
       .limit(1);
     const client = rows[0];
-    if (!client) return null;
-    const milestones = await db
-      .select()
-      .from(clientMilestones)
-      .where(eq(clientMilestones.clientId, client.id))
-      .orderBy(asc(clientMilestones.sortOrder));
-    return { ...client, milestones };
+    const milestones = client
+      ? await db
+          .select()
+          .from(clientMilestones)
+          .where(eq(clientMilestones.clientId, client.id))
+          .orderBy(asc(clientMilestones.sortOrder))
+      : [];
+    cacheLife("hours");
+    return client ? { ...client, milestones } : null;
   } catch {
+    cacheLife("minutes");
     return null;
   }
 }
 
 async function cachedSlugs(): Promise<string[]> {
   "use cache";
-  cacheLife("hours");
   cacheTag(CLIENTS_TAG);
   try {
     const rows = await db
@@ -85,36 +95,62 @@ async function cachedSlugs(): Promise<string[]> {
       .from(clients)
       .where(eq(clients.status, "published"))
       .orderBy(asc(clients.displayOrder));
+    cacheLife("hours");
     return rows.map((r) => r.slug);
   } catch {
+    cacheLife("minutes");
     return [];
   }
 }
 
-async function cachedStats(): Promise<{
-  clientCount: number;
-  projectCount: number;
-  yearsOfExperience: number;
-}> {
+/** Published clients' slugs and last edit, for the sitemap (no bodies or images). */
+async function cachedSitemapEntries(): Promise<{ slug: string; updatedAt: Date }[]> {
   "use cache";
-  cacheLife("hours");
+  cacheTag(CLIENTS_TAG);
+  try {
+    const rows = await db
+      .select({ slug: clients.slug, updatedAt: clients.updatedAt })
+      .from(clients)
+      .where(eq(clients.status, "published"))
+      .orderBy(asc(clients.displayOrder), asc(clients.createdAt));
+    cacheLife("hours");
+    return rows;
+  } catch {
+    cacheLife("minutes");
+    return [];
+  }
+}
+
+export type ClientStats = {
+  /** Published clients. */
+  clientCount: number;
+  /** Published clients whose project has an end date that has passed. */
+  deliveredCount: number;
+  /** Year of the earliest published project start, or null when no client has a start date. */
+  firstYear: number | null;
+};
+
+async function cachedStats(): Promise<ClientStats> {
+  "use cache";
   cacheTag(CLIENTS_TAG);
   try {
     const [totals] = await db
       .select({
         clientCount: count(),
-        minYear: sql<number>`extract(year from min(${clients.startDate}))`,
+        deliveredCount: sql<string>`count(*) filter (where ${clients.endDate} <= now())`,
+        firstYear: sql<string | null>`extract(year from min(${clients.startDate}))`,
       })
       .from(clients)
       .where(eq(clients.status, "published"));
-
-    const clientCount = Number(totals?.clientCount ?? 0);
-    const minYear = totals?.minYear ? Number(totals.minYear) : new Date().getFullYear() - 2;
-    const yearsOfExperience = Math.max(1, new Date().getFullYear() - minYear + 1);
-    // "Projects delivered" ≈ same as clientCount (one project per client entry)
-    return { clientCount, projectCount: clientCount, yearsOfExperience };
+    cacheLife("hours");
+    return {
+      clientCount: Number(totals?.clientCount ?? 0),
+      deliveredCount: Number(totals?.deliveredCount ?? 0),
+      firstYear: totals?.firstYear == null ? null : Number(totals.firstYear),
+    };
   } catch {
-    return { clientCount: 0, projectCount: 0, yearsOfExperience: 2 };
+    cacheLife("minutes");
+    return { clientCount: 0, deliveredCount: 0, firstYear: null };
   }
 }
 
@@ -135,18 +171,30 @@ export function getClientBySlug(
   return cachedBySlug(slug);
 }
 
-/** Published client slugs for sitemap and generateStaticParams. */
+/** Published client slugs for generateStaticParams. */
 export function listPublishedClientSlugs(): Promise<string[]> {
   return cachedSlugs();
 }
 
-/** Aggregate stats derived from published clients. */
-export function getClientStats(): Promise<{
-  clientCount: number;
-  projectCount: number;
-  yearsOfExperience: number;
-}> {
+/** Published clients' slugs and last edit, for the sitemap. */
+export function listClientSitemapEntries(): Promise<{ slug: string; updatedAt: Date }[]> {
+  return cachedSitemapEntries();
+}
+
+/** Counts from published clients, for the home page counters. */
+export function getClientStats(): Promise<ClientStats> {
   return cachedStats();
+}
+
+/**
+ * The published client after this one in display order, wrapping to the first, so "Next story"
+ * walks through every client. Null when this is the only one. Reuses the /clients page's list.
+ */
+export async function getNextClient(slug: string): Promise<Client | null> {
+  const list = await cachedPublished(100);
+  if (list.length < 2) return null;
+  const index = list.findIndex((client) => client.slug === slug);
+  return list[(index + 1) % list.length] ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -253,30 +301,4 @@ export async function upsertMilestones(
       .values(milestones.map((m, i) => ({ ...m, clientId, sortOrder: m.sortOrder ?? i })))
       .returning();
   });
-}
-
-/** Next published client by display_order (wraps around). */
-export function getNextClient(
-  currentDisplayOrder: number,
-): Promise<Client | null> {
-  return cachedNextClient(currentDisplayOrder);
-}
-
-async function cachedNextClient(
-  currentDisplayOrder: number,
-): Promise<Client | null> {
-  "use cache";
-  cacheLife("hours");
-  cacheTag(CLIENTS_TAG);
-  try {
-    const rows = await db
-      .select()
-      .from(clients)
-      .where(and(eq(clients.status, "published"), not(eq(clients.displayOrder, currentDisplayOrder))))
-      .orderBy(asc(clients.displayOrder))
-      .limit(1);
-    return rows[0] ?? null;
-  } catch {
-    return null;
-  }
 }

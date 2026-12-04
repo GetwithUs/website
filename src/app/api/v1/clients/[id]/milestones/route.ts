@@ -1,8 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/features/admin/auth";
-import { CLIENTS_TAG, upsertMilestones } from "@/features/clients/service";
+import { CLIENTS_TAG, getClientById, upsertMilestones } from "@/features/clients/service";
 import { milestonesReplaceSchema } from "@/features/clients/schema";
-import { expireTag } from "@/lib/revalidate";
+import { expireTag, touchesPublicSite } from "@/lib/revalidate";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,6 +15,8 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   }
 
   const { id } = await params;
+  const client = await getClientById(id);
+  if (!client) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const parsed = milestonesReplaceSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
@@ -30,7 +32,8 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
         sortOrder: m.sortOrder ?? i,
       })),
     );
-    expireTag(CLIENTS_TAG);
+    // A draft client's milestones are not public.
+    if (touchesPublicSite(client.status)) expireTag(CLIENTS_TAG);
     return NextResponse.json({ milestones });
   } catch (error) {
     return NextResponse.json(

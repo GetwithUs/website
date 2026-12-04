@@ -10,7 +10,7 @@ import {
   uniqueSlug,
   updatePost,
 } from "@/features/blog/service";
-import { expireTag } from "@/lib/revalidate";
+import { expireTag, touchesPublicSite } from "@/lib/revalidate";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,7 +18,7 @@ function unauthorized() {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 }
 
-async function revalidateBlog(...slugs: (string | null | undefined)[]) {
+function revalidateBlog(...slugs: (string | null | undefined)[]) {
   expireTag(BLOG_TAG);
   revalidatePath("/");
   revalidatePath("/blog");
@@ -68,8 +68,9 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     });
     if (!post) return NextResponse.json({ error: "Post not found" }, { status: 404 });
 
+    // Refresh the site first; the old image is cleaned up afterwards and can never block it.
+    if (touchesPublicSite(existing.status, post.status)) revalidateBlog(existing.slug, post.slug);
     if (oldImage && oldImage !== newImage) await deleteBlogImage(oldImage);
-    await revalidateBlog(existing.slug, post.slug);
     return NextResponse.json({ post });
   } catch (error) {
     return NextResponse.json(
@@ -91,8 +92,8 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
   try {
     const post = await deletePost(id);
     if (!post) return NextResponse.json({ error: "Post not found" }, { status: 404 });
+    if (touchesPublicSite(post.status)) revalidateBlog(post.slug);
     await deleteBlogImage(post.coverImageUrl);
-    await revalidateBlog(post.slug);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json(

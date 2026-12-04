@@ -7,9 +7,11 @@ import {
   CLIENTS_NAV_LABEL,
   CLIENTS_SECTION_HEADING,
   CLIENTS_SECTION_SUBTEXT,
-  CLIENTS_STATS_MIN,
 } from "@/content/clients";
+import { clientCounters } from "@/features/clients/counters";
 import { getClientStats, listFeaturedClients, listPublishedClients } from "@/features/clients/service";
+
+const GRID_COLS: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3" };
 
 export default async function ClientsSection() {
   const [published, featured, stats] = await Promise.all([
@@ -29,6 +31,7 @@ export default async function ClientsSection() {
   }));
 
   const displayFeatured = featured.length > 0 ? featured : published.slice(0, 6);
+  const counters = clientCounters(stats);
 
   return (
     <section
@@ -56,32 +59,20 @@ export default async function ClientsSection() {
           </p>
 
           {/* Counters: only once there are enough clients, and exact (no "+"). */}
-          {stats.clientCount >= CLIENTS_STATS_MIN && (
-            <div className="mt-10 grid grid-cols-3 gap-4 border-y border-white/10 py-6 sm:gap-8">
-              <div>
-                <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
-                  {stats.clientCount}
+          {counters.length > 0 && (
+            <div
+              className={`mt-10 grid gap-4 border-y border-white/10 py-6 sm:gap-8 ${GRID_COLS[counters.length]}`}
+            >
+              {counters.map((counter) => (
+                <div key={counter.label}>
+                  <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
+                    {counter.value}
+                  </div>
+                  <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
+                    {counter.label}
+                  </div>
                 </div>
-                <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
-                  Clients Served
-                </div>
-              </div>
-              <div>
-                <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
-                  {stats.projectCount}
-                </div>
-                <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
-                  Projects Delivered
-                </div>
-              </div>
-              <div>
-                <div className="font-display text-2xl font-extrabold text-teal-400 sm:text-4xl">
-                  {stats.yearsOfExperience}
-                </div>
-                <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:text-sm">
-                  {stats.yearsOfExperience === 1 ? "Year" : "Years"} of work
-                </div>
-              </div>
+              ))}
             </div>
           )}
         </div>

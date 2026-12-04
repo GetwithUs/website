@@ -5,10 +5,9 @@ import { InstagramIcon, LinkedInIcon } from "@/components/icons/BrandIcons";
 import Container from "@/components/ui/Container";
 import Logo from "@/components/ui/Logo";
 import TrackedLink from "@/components/layout/TrackedLink";
-import { known, site, visibleNav } from "@/config/site";
+import { navLinks } from "@/components/layout/nav-links";
+import { known, site } from "@/config/site";
 import { serviceLines } from "@/content/services/catalog";
-import { hasPublishedPosts } from "@/features/blog/service";
-import { getPublishedCaseStudies } from "@/features/case-studies/getPublishedCaseStudies";
 
 // Taller tap targets on phones; the underline stays on the text (content box), not the padding.
 const linkClasses =
@@ -28,7 +27,7 @@ export default async function Footer() {
   const city = known(site.contact.city);
   const owner = known(site.legalEntity) ?? site.name;
   const companyLinks = [
-    ...visibleNav(getPublishedCaseStudies().length > 0, await hasPublishedPosts()),
+    ...(await navLinks()),
     { label: "Start a project", href: "/start" },
   ];
 

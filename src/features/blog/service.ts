@@ -12,19 +12,26 @@ export const BLOG_TAG = "blog-posts";
 const BLOG_PAGE_SIZE = 9;
 export { slugify };
 
+// Public reads, cached until a publish/edit/delete invalidates BLOG_TAG. A successful read is
+// cached for hours; a failed one (the database is down or timing out) caches its empty fallback
+// for minutes only. The header, footer and sitemap read these too, so one timeout must not hide
+// the blog for long. One cacheLife call runs per path (cacheLife docs, "Conditional cache
+// lifetimes").
+
 async function cachedPublished(limit: number): Promise<BlogPost[]> {
   "use cache";
-  cacheLife("hours");
   cacheTag(BLOG_TAG);
   try {
-    return await db
+    const rows = await db
       .select()
       .from(blogPosts)
       .where(eq(blogPosts.status, "published"))
       .orderBy(desc(blogPosts.publishedAt))
       .limit(limit);
+    cacheLife("hours");
+    return rows;
   } catch {
-    // A missing/unavailable table must not break the public build; the section hides instead.
+    cacheLife("minutes");
     return [];
   }
 }
@@ -35,7 +42,6 @@ async function cachedPage(page: number): Promise<{
   pageCount: number;
 }> {
   "use cache";
-  cacheLife("hours");
   cacheTag(BLOG_TAG);
   const offset = (page - 1) * BLOG_PAGE_SIZE;
   try {
@@ -50,15 +56,16 @@ async function cachedPage(page: number): Promise<{
       db.select({ value: count() }).from(blogPosts).where(eq(blogPosts.status, "published")),
     ]);
     const total = Number(totals[0]?.value ?? 0);
+    cacheLife("hours");
     return { posts, total, pageCount: Math.max(1, Math.ceil(total / BLOG_PAGE_SIZE)) };
   } catch {
+    cacheLife("minutes");
     return { posts: [], total: 0, pageCount: 1 };
   }
 }
 
 async function cachedBySlug(slug: string): Promise<BlogPost | null> {
   "use cache";
-  cacheLife("hours");
   cacheTag(BLOG_TAG);
   try {
     const rows = await db
@@ -66,15 +73,16 @@ async function cachedBySlug(slug: string): Promise<BlogPost | null> {
       .from(blogPosts)
       .where(and(eq(blogPosts.slug, slug), eq(blogPosts.status, "published")))
       .limit(1);
+    cacheLife("hours");
     return rows[0] ?? null;
   } catch {
+    cacheLife("minutes");
     return null;
   }
 }
 
 async function cachedSlugs(): Promise<string[]> {
   "use cache";
-  cacheLife("hours");
   cacheTag(BLOG_TAG);
   try {
     const rows = await db
@@ -82,24 +90,69 @@ async function cachedSlugs(): Promise<string[]> {
       .from(blogPosts)
       .where(eq(blogPosts.status, "published"))
       .orderBy(desc(blogPosts.publishedAt));
+    cacheLife("hours");
     return rows.map((row) => row.slug);
   } catch {
+    cacheLife("minutes");
     return [];
   }
 }
 
-/** Public reads. Each is cached until a publish/edit/delete invalidates BLOG_TAG. */
-export function listPublishedPosts(limit = 100): Promise<BlogPost[]> {
-  return cachedPublished(limit);
+async function cachedHasPublished(): Promise<boolean> {
+  "use cache";
+  cacheTag(BLOG_TAG);
+  try {
+    const rows = await db
+      .select({ id: blogPosts.id })
+      .from(blogPosts)
+      .where(eq(blogPosts.status, "published"))
+      .limit(1);
+    cacheLife("hours");
+    return rows.length > 0;
+  } catch {
+    cacheLife("minutes");
+    return false;
+  }
+}
+
+/** Published posts' slugs and last change, for the sitemap (no bodies). */
+async function cachedSitemapEntries(): Promise<{ slug: string; lastModified: Date }[]> {
+  "use cache";
+  cacheTag(BLOG_TAG);
+  try {
+    const rows = await db
+      .select({
+        slug: blogPosts.slug,
+        updatedAt: blogPosts.updatedAt,
+        publishedAt: blogPosts.publishedAt,
+        createdAt: blogPosts.createdAt,
+      })
+      .from(blogPosts)
+      .where(eq(blogPosts.status, "published"))
+      .orderBy(desc(blogPosts.publishedAt));
+    cacheLife("hours");
+    return rows.map((row) => ({
+      slug: row.slug,
+      lastModified: row.updatedAt ?? row.publishedAt ?? row.createdAt,
+    }));
+  } catch {
+    cacheLife("minutes");
+    return [];
+  }
 }
 
 export function latestPosts(): Promise<BlogPost[]> {
   return cachedPublished(3);
 }
 
-/** Whether any post is published. The header and footer show the Blog link only then. */
-export async function hasPublishedPosts(): Promise<boolean> {
-  return (await cachedPublished(3)).length > 0;
+/** Whether any post is published. The Blog nav link and the sitemap's /blog depend on it. */
+export function hasPublishedPosts(): Promise<boolean> {
+  return cachedHasPublished();
+}
+
+/** Published posts' slugs and last change, for the sitemap. */
+export function listPostSitemapEntries(): Promise<{ slug: string; lastModified: Date }[]> {
+  return cachedSitemapEntries();
 }
 
 export function listPublishedPage(page: number): Promise<{
