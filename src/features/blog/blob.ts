@@ -21,11 +21,11 @@ function blogFilePath(url: string): string | null {
   return path.startsWith("blog/") ? path : null;
 }
 
-/** Best-effort cleanup: a missing/foreign file must never block a post write. */
+/** Best-effort cleanup: a missing/foreign file or a Blob error must never fail a post write. */
 export async function deleteBlogImage(url: string | null | undefined): Promise<void> {
   if (!url) return;
   const path = blogFilePath(url);
   if (!path) return;
   const { del } = await import("@vercel/blob");
-  await del(path);
+  await del(path).catch(() => undefined);
 }
