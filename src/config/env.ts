@@ -14,6 +14,14 @@ const emailList = z
   .pipe(z.array(z.email()).min(1));
 
 /**
+ * An http(s) address reduced to its origin, for DEMOS_ORIGIN: "localhost:3100" (which
+ * zod would read as a "localhost:" scheme) is rejected here, naming the variable, instead
+ * of failing the build later; "http://localhost:3100/" becomes "http://localhost:3100", so
+ * the rewrite never gets a double slash.
+ */
+export const originUrl = z.url({ protocol: /^https?$/ }).transform((url) => new URL(url).origin);
+
+/**
  * The only place in src/ that reads process.env. Importing this module validates
  * every variable, so a missing or malformed value stops the app at startup with
  * a message naming the variable.
@@ -24,6 +32,14 @@ export const env = createEnv({
   },
   server: {
     DATABASE_URL: z.string().min(1),
+    /**
+     * Needed only for the admin cover-image upload/delete API. Optional so the
+     * public site still builds without a Blob store; the route reports a clear
+     * error when an upload is attempted without it.
+     */
+    BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(),
+    /** Optional alternative to Auth.js allowlist sign-in for blog admin deployment notes. */
+    ADMIN_PASSWORD: z.string().min(1).optional(),
     AUTH_SECRET: z.string().min(32),
     ADMIN_EMAILS: emailList,
     VERIFICATION_PEPPER: z.string().min(32),
@@ -45,6 +61,8 @@ export const env = createEnv({
     WHATSAPP_NOTIFY_TO: z.string().optional(),
     WHATSAPP_TEMPLATE_NAME: z.string().optional(),
     TURNSTILE_SECRET_KEY: z.string().optional(),
+    // Where /demos is served from (src/config/demos.ts); unset means the demos production app.
+    DEMOS_ORIGIN: originUrl.optional(),
     // Set by Vercel. Preview deployments accept form posts from their own URLs, and
     // VERCEL_ENV tells a preview from production (see src/lib/deployment.ts).
     VERCEL_ENV: z.enum(["production", "preview", "development"]).optional(),
@@ -65,6 +83,8 @@ export const env = createEnv({
   runtimeEnv: {
     NODE_ENV: process.env.NODE_ENV,
     DATABASE_URL: process.env.DATABASE_URL,
+    BLOB_READ_WRITE_TOKEN: process.env.BLOB_READ_WRITE_TOKEN,
+    ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
     AUTH_SECRET: process.env.AUTH_SECRET,
     ADMIN_EMAILS: process.env.ADMIN_EMAILS,
     VERIFICATION_PEPPER: process.env.VERIFICATION_PEPPER,
@@ -81,6 +101,7 @@ export const env = createEnv({
     TEAM_NOTIFY_EMAILS: process.env.TEAM_NOTIFY_EMAILS,
     LEADS_API_KEY: process.env.LEADS_API_KEY,
     SLACK_WEBHOOK_URL: process.env.SLACK_WEBHOOK_URL,
+    DEMOS_ORIGIN: process.env.DEMOS_ORIGIN,
     WHATSAPP_PHONE_NUMBER_ID: process.env.WHATSAPP_PHONE_NUMBER_ID,
     WHATSAPP_ACCESS_TOKEN: process.env.WHATSAPP_ACCESS_TOKEN,
     WHATSAPP_NOTIFY_TO: process.env.WHATSAPP_NOTIFY_TO,

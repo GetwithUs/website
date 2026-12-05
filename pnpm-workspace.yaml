@@ -4,6 +4,13 @@ allowBuilds:
   esbuild: true
   sharp: false
   unrs-resolver: false
+overrides:
+  zod: ">=4.6.6"
+  # Security floors for transitive dependencies (pnpm audit, December 2026): cross-spawn comes in
+  # through @vercel/blob and @react-three/drei, dompurify through posthog-js. Only the vulnerable
+  # ranges are raised; drop these once the parent packages ship the fixed versions themselves.
+  "cross-spawn@<7.1.0": "^7.1.0"
+  "dompurify@<3.5.0": "^3.5.0"
 minimumReleaseAgeExclude:
   - knip@6.44.1
   - lucide-react@1.66.0

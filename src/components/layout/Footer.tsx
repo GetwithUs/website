@@ -5,9 +5,9 @@ import { InstagramIcon, LinkedInIcon } from "@/components/icons/BrandIcons";
 import Container from "@/components/ui/Container";
 import Logo from "@/components/ui/Logo";
 import TrackedLink from "@/components/layout/TrackedLink";
-import { known, site, visibleNav } from "@/config/site";
+import { navLinks } from "@/components/layout/nav-links";
+import { known, site } from "@/config/site";
 import { serviceLines } from "@/content/services/catalog";
-import { getPublishedCaseStudies } from "@/features/case-studies/getPublishedCaseStudies";
 
 // Taller tap targets on phones; the underline stays on the text (content box), not the padding.
 const linkClasses =
@@ -20,14 +20,14 @@ const socialIcons: Record<string, ComponentType<{ className?: string }>> = {
 const headingClasses = "mb-4 text-sm font-bold text-ink";
 
 /** Site footer: brand, tagline, and contact details (each only once known), then service, company, and legal links. */
-export default function Footer() {
+export default async function Footer() {
   const email = known(site.contact.email);
   const phone = known(site.contact.phone);
   const address = known(site.contact.address);
   const city = known(site.contact.city);
   const owner = known(site.legalEntity) ?? site.name;
   const companyLinks = [
-    ...visibleNav(getPublishedCaseStudies().length > 0),
+    ...(await navLinks()),
     { label: "Start a project", href: "/start" },
   ];
 
@@ -47,7 +47,11 @@ export default function Footer() {
                     {email}
                   </TrackedLink>
                 ) : null}
-                {phone ? <span>{phone}</span> : null}
+                {phone ? (
+                  <TrackedLink kind="phone" href={`tel:${phone.replace(/\s/g, "")}`} className={linkClasses}>
+                    {phone}
+                  </TrackedLink>
+                ) : null}
                 {address ? <span>{address}</span> : city ? <span>Based in {city}</span> : null}
               </address>
             ) : null}
