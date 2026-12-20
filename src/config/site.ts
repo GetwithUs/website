@@ -1,4 +1,5 @@
 // public-env, not env: client components render the logo, and the validator stays out of their bundle.
+import { DEMOS_PATH } from "@/config/demos";
 import { publicEnv } from "@/config/public-env";
 import { siteContent } from "@/content/site";
 
@@ -70,6 +71,8 @@ type NavLink = {
 /** Header links after "Services". The footer's Company column reuses them. */
 const primaryNav: readonly NavLink[] = [
   { label: "Process", href: "/process" },
+  // The demo websites, a separate app (src/config/demos.ts): SiteLink renders it as a plain <a>.
+  { label: "Demos", href: DEMOS_PATH },
   { label: "Clients", href: "/clients" },
   { label: "Blog", href: "/blog", needsPosts: true },
   { label: "Work", href: "/work", needsWork: true },

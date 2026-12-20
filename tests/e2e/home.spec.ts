@@ -9,6 +9,7 @@ test.describe("home", () => {
     for (const title of [
       "Five things we build, all in accounts you own",
       "See it working",
+      "Demo websites you can click through",
       "Real code, in your repo, from week one",
       "The stack behind your project",
       "How a project runs",
@@ -55,6 +56,21 @@ test.describe("home", () => {
     await expect(page.getByRole("figure").filter({ hasText: "dental clinic" })).toBeAttached();
     await tabs.getByRole("tab", { name: "Calling agent" }).click();
     await expect(page.getByText("Summary written to your CRM").first()).toBeAttached();
+  });
+
+  test("the demo websites open as plain links in a new tab", async ({ page }) => {
+    await page.goto("/");
+    const section = page.getByRole("region", { name: "Demo websites you can click through" });
+    const open = section.getByRole("link", { name: /Open the live demo/ });
+    await expect(open).toHaveCount(2);
+    await expect(open.nth(0)).toHaveAttribute("href", "/demos/dental-clinic");
+    await expect(open.nth(1)).toHaveAttribute("href", "/demos/skincare");
+    for (const link of [open.nth(0), open.nth(1)]) {
+      await expect(link).toHaveAttribute("target", "_blank");
+    }
+    // The header links to the demos index too.
+    const demos = page.getByRole("banner").getByRole("link", { name: "Demos", exact: true });
+    await expect(demos).toHaveAttribute("href", "/demos");
   });
 
   test("the process stepper shows the step you choose", async ({ page }) => {

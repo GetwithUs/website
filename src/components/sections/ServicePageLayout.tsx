@@ -1,6 +1,7 @@
 import { ArrowRight, Info } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
+import DemoSites from "@/components/home/DemoSites";
 import JsonLd from "@/components/layout/JsonLd";
 import Reveal from "@/components/motion/Reveal";
 import ClosingCta from "@/components/sections/ClosingCta";
@@ -273,6 +274,7 @@ export default function ServicePageLayout({ page }: { page: ServicePage }) {
         ) : null}
       </Block>
       {page.note?.placement === "afterWhatYouGet" ? <Note page={page} /> : null}
+      {page.slug === "web-development" ? <DemoSites /> : null}
       <Block id="how-we-work" title="How we work on this" soft>
         <MiniStepper steps={page.howWeWork.filter(isFilled)} />
         {gifConfig?.howWeWork ? (

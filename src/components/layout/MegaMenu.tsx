@@ -7,6 +7,7 @@ import { NavigationMenu } from "radix-ui";
 import type { CSSProperties } from "react";
 import { serviceColors, serviceIcons } from "@/components/sections/serviceIcons";
 import Icon from "@/components/ui/Icon";
+import SiteLink from "@/components/ui/SiteLink";
 import type { ServiceSummary } from "@/content/types";
 import { cn } from "@/lib/cn";
 
@@ -123,13 +124,13 @@ export default function MegaMenu({ services, links }: MegaMenuProps) {
         {links.map((link) => (
           <NavigationMenu.Item key={link.href}>
             <NavigationMenu.Link asChild>
-              <Link
+              <SiteLink
                 href={link.href}
                 aria-current={isCurrent(pathname, link.href) ? "page" : undefined}
                 className={navLinkClasses}
               >
                 {link.label}
-              </Link>
+              </SiteLink>
             </NavigationMenu.Link>
           </NavigationMenu.Item>
         ))}

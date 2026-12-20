@@ -9,6 +9,7 @@ import { serviceColors, serviceIcons } from "@/components/sections/serviceIcons"
 import Button from "@/components/ui/Button";
 import Icon from "@/components/ui/Icon";
 import Logo from "@/components/ui/Logo";
+import SiteLink from "@/components/ui/SiteLink";
 import type { ServiceSummary } from "@/content/types";
 import { cn } from "@/lib/cn";
 
@@ -127,7 +128,7 @@ export default function MobileMenu({ services, links }: MobileMenuProps) {
               </li>
               {links.map((link) => (
                 <li key={link.href} className="border-t border-line">
-                  <Link
+                  <SiteLink
                     href={link.href}
                     onClick={close}
                     aria-current={isCurrent(pathname, link.href) ? "page" : undefined}
@@ -137,7 +138,7 @@ export default function MobileMenu({ services, links }: MobileMenuProps) {
                     )}
                   >
                     {link.label}
-                  </Link>
+                  </SiteLink>
                 </li>
               ))}
             </ul>

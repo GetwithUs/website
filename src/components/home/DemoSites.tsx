@@ -1,0 +1,105 @@
+import { ArrowRight, Check } from "lucide-react";
+import Image from "next/image";
+import Button from "@/components/ui/Button";
+import Container from "@/components/ui/Container";
+import Icon from "@/components/ui/Icon";
+import SectionIntro from "@/components/ui/SectionIntro";
+import SiteLink from "@/components/ui/SiteLink";
+import { demoSites, demoSitesSection, type DemoSite } from "@/content/demo-sites";
+
+/** A laptop-style browser frame with the demo's home page, and the phone view in front of it. */
+function Preview({ site }: { site: DemoSite }) {
+  return (
+    <div className="relative pr-[13%] pb-[9%]">
+      <div className="overflow-hidden rounded-[14px] border border-line-2 bg-card shadow-soft">
+        <div className="flex items-center gap-2 border-b border-line bg-card-2 px-3.5 py-2.5">
+          <span className="flex gap-1.5" aria-hidden="true">
+            <span className="size-2.5 rounded-full bg-line-2" />
+            <span className="size-2.5 rounded-full bg-line-2" />
+            <span className="size-2.5 rounded-full bg-line-2" />
+          </span>
+          <span className="ml-2 min-w-0 flex-1 truncate rounded-full bg-card px-3 py-1 text-xs text-muted">
+            {site.address}
+          </span>
+        </div>
+        <Image
+          src={site.desktop.src}
+          alt={site.desktop.alt}
+          placeholder="blur"
+          sizes="(min-width: 1200px) 520px, (min-width: 768px) 44vw, 86vw"
+          className="block h-auto w-full"
+        />
+      </div>
+      <div className="absolute right-0 bottom-0 w-[27%] overflow-hidden rounded-[18px] border-[5px] border-ink bg-ink shadow-soft">
+        <Image
+          src={site.phone.src}
+          alt={site.phone.alt}
+          placeholder="blur"
+          sizes="(min-width: 1200px) 150px, (min-width: 768px) 13vw, 24vw"
+          className="block h-auto w-full rounded-[13px]"
+        />
+      </div>
+    </div>
+  );
+}
+
+/** "Demo websites": the two demo sites, each with a preview, what it shows, and a link to the live demo. */
+export default function DemoSites() {
+  if (demoSites.length === 0) return null;
+  return (
+    <section aria-labelledby="demo-sites-title" className="py-20 md:py-[120px]">
+      <Container>
+        <SectionIntro
+          id="demo-sites-title"
+          title={demoSitesSection.title}
+          lead={demoSitesSection.lead}
+        />
+        <ul className="mt-14 grid gap-10 md:grid-cols-2 lg:gap-12">
+          {demoSites.map((site) => (
+            <li key={site.href} className="flex flex-col">
+              {/* The preview repeats the button's link for pointer users; keyboard and screen readers get the button. */}
+              <a
+                href={site.href}
+                target="_blank"
+                rel="noopener"
+                tabIndex={-1}
+                aria-hidden="true"
+                className="block transition-transform duration-300 ease-out hover:-translate-y-1"
+              >
+                <Preview site={site} />
+              </a>
+              <p className="mt-7 type-small font-semibold text-accent">{site.kind}</p>
+              <h3 className="mt-1 type-h3 text-ink">{site.name}</h3>
+              <p className="mt-2.5 text-body">{site.summary}</p>
+              <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+                {site.features.map((feature) => (
+                  <li key={feature} className="flex items-start gap-2 type-small text-body">
+                    <Icon icon={Check} size={16} className="mt-0.5 shrink-0 text-accent" />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+              {/* mt-auto lines the two buttons up when one card's text runs longer. */}
+              <div className="mt-auto pt-6">
+                <Button href={site.href} target="_blank" rel="noopener" variant="secondary">
+                  {demoSitesSection.open}
+                  <span className="sr-only"> {`${site.name} ${demoSitesSection.newTab}`}</span>
+                  <Icon icon={ArrowRight} size={16} />
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="mx-auto mt-12 max-w-[40em] text-center type-small text-muted">
+          {demoSitesSection.note}{" "}
+          <SiteLink
+            href={demoSitesSection.all.href}
+            className="font-semibold text-accent underline-offset-4 hover:underline"
+          >
+            {demoSitesSection.all.label}
+          </SiteLink>
+        </p>
+      </Container>
+    </section>
+  );
+}
