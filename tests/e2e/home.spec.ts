@@ -196,6 +196,24 @@ test("the phone menu returns focus to the Menu button when dismissed", async ({ 
   await expect(menuButton).toBeFocused();
 });
 
+test("the phone menu's Demos link lands on the section and stays there", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/process");
+  const menuButton = page.getByRole("button", { name: "Menu" });
+  await menuButton.click();
+  await page.getByRole("dialog").getByRole("link", { name: "Demos", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page).toHaveURL(/\/#demos$/);
+  // Closing the menu returns focus to the Menu button; that must not scroll the page back up
+  // (it did by about 430 px). Let the close animation and any late scroll finish first.
+  await page.waitForTimeout(600);
+  const section = page.getByRole("region", { name: "Demo websites you can click through" });
+  const top = (await section.boundingBox())?.y ?? Number.NaN;
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(top).toBeLessThan(200);
+  await expect(menuButton).toBeFocused();
+});
+
 test.describe("service pages", () => {
   test("a service page shows its still drawing, then its model after the first interaction", async ({
     page,

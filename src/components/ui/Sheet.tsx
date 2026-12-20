@@ -36,7 +36,10 @@ export default function Sheet({
           onCloseAutoFocus={(event) => {
             if (!returnFocusRef) return;
             event.preventDefault();
-            returnFocusRef.current?.focus();
+            // preventScroll: after a same-page link (the menu's "Demos", /#demos) the page has
+            // just scrolled to its target; focusing the header's Menu button would otherwise
+            // scroll it back (the button sits inside html's scroll-padding-top).
+            returnFocusRef.current?.focus({ preventScroll: true });
           }}
           className={cn(
             "fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col overflow-y-auto bg-card px-6 pt-3 pb-6",
