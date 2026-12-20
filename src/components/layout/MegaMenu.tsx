@@ -11,12 +11,15 @@ import SiteLink from "@/components/ui/SiteLink";
 import type { ServiceSummary } from "@/content/types";
 import { cn } from "@/lib/cn";
 
+// Tighter padding from 1024 to 1279 px: with every item showing (Services, Process, Demos,
+// Clients, Blog, Work, About, Contact) the full padding pushes the header past the viewport at
+// 1024 px. Measured to fit all eight at 1024 px; recheck if a nav item is added.
 const navLinkClasses =
-  "relative inline-flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[0.98rem] font-medium text-body transition-colors duration-150 ease-out hover:text-ink aria-[current=page]:text-ink data-[state=open]:text-ink aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-3.5 aria-[current=page]:after:bottom-1 aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-full aria-[current=page]:after:bg-accent aria-[current=page]:after:content-['']";
+  "relative inline-flex h-10 items-center gap-1.5 rounded-full px-2 xl:px-3.5 text-[0.98rem] font-medium text-body transition-colors duration-150 ease-out hover:text-ink aria-[current=page]:text-ink data-[state=open]:text-ink aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 xl:aria-[current=page]:after:inset-x-3.5 aria-[current=page]:after:bottom-1 aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-full aria-[current=page]:after:bg-accent aria-[current=page]:after:content-['']";
 
 /** The current section: ink text with an accent underline (accent text failed contrast on the frosted header). */
 const currentClasses =
-  "text-ink after:absolute after:inset-x-3.5 after:bottom-1 after:h-0.5 after:rounded-full after:bg-accent after:content-['']";
+  "text-ink after:absolute after:inset-x-2 xl:after:inset-x-3.5 after:bottom-1 after:h-0.5 after:rounded-full after:bg-accent after:content-['']";
 
 /** True when the path is the link or a page below it. */
 function isCurrent(pathname: string, href: string): boolean {

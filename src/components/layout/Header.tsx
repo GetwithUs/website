@@ -15,7 +15,8 @@ export default async function Header() {
   const links = await navLinks();
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-hdr backdrop-blur-md">
-      <Container className="flex h-[var(--header-h)] items-center justify-between gap-5">
+      {/* Narrower gaps from 1024 to 1279 px so the full nav (up to eight items) fits at 1024 px. */}
+      <Container className="flex h-[var(--header-h)] items-center justify-between gap-5 lg:gap-3 xl:gap-5">
         <Logo />
         <MegaMenu services={serviceLines} links={links} />
         <div className="flex items-center gap-2.5">

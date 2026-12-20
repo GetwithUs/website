@@ -21,14 +21,16 @@ export type DemoSite = {
 };
 
 /**
- * The home page's "Demo websites" section: the demo sites from the GetwithUs/demos repo,
- * served under DEMOS_PATH. Screenshots are the live home pages (desktop 1440x900, phone
- * 390x844), taken 21 Dec 2026; retake them when a demo's home page changes.
+ * The "Demo websites" section (home and web development pages): the demo sites from the
+ * GetwithUs/demos repo, served under DEMOS_PATH. Screenshots are the live home pages (desktop
+ * 1440x900, phone 390x844), taken 21 Dec 2026; retake them when a demo's home page changes.
  */
 export const demoSitesSection = {
   title: "Demo websites you can click through",
-  lead: "Two complete sites we built to show what you get. Open one on your phone or laptop and use it like a customer would.",
-  note: "The businesses are made up. Bookings, orders and payments are pretend, and nothing is sent.",
+  lead: "Complete sites we built to show what you get. Open one on your phone or laptop and use it like a customer would.",
+  // The demos send one anonymous "demo visited" event (demos repo, src/lib/demo-visit.ts) and
+  // nothing a visitor types, so the note promises only the second.
+  note: "The businesses are made up. Bookings, orders and payments are pretend, and nothing you type is sent anywhere.",
   open: "Open the live demo",
   newTab: "(opens in a new tab)",
   all: { label: "All demo websites", href: DEMOS_PATH },

@@ -58,19 +58,30 @@ test.describe("home", () => {
     await expect(page.getByText("Summary written to your CRM").first()).toBeAttached();
   });
 
-  test("the demo websites open as plain links in a new tab", async ({ page }) => {
+  test("the demo links open the demos app in a new tab, without prefetching it", async ({
+    page,
+  }) => {
+    // next/link prefetches what it links to; links into another zone must be plain <a>, which
+    // fetch nothing until clicked (multi-zones guide, "Linking between zones").
+    const demoRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.startsWith("/demos")) demoRequests.push(request.url());
+    });
     await page.goto("/");
     const section = page.getByRole("region", { name: "Demo websites you can click through" });
     const open = section.getByRole("link", { name: /Open the live demo/ });
     await expect(open).toHaveCount(2);
     await expect(open.nth(0)).toHaveAttribute("href", "/demos/dental-clinic");
     await expect(open.nth(1)).toHaveAttribute("href", "/demos/skincare");
+    const header = page.getByRole("banner").getByRole("link", { name: "Demos", exact: true });
+    await expect(header).toHaveAttribute("href", "/demos");
     for (const link of [open.nth(0), open.nth(1)]) {
       await expect(link).toHaveAttribute("target", "_blank");
+      await link.hover();
     }
-    // The header links to the demos index too.
-    const demos = page.getByRole("banner").getByRole("link", { name: "Demos", exact: true });
-    await expect(demos).toHaveAttribute("href", "/demos");
+    await header.hover();
+    await page.waitForTimeout(1000);
+    expect(demoRequests).toEqual([]);
   });
 
   test("the process stepper shows the step you choose", async ({ page }) => {

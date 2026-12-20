@@ -6,6 +6,7 @@ import Icon from "@/components/ui/Icon";
 import SectionIntro from "@/components/ui/SectionIntro";
 import SiteLink from "@/components/ui/SiteLink";
 import { demoSites, demoSitesSection, type DemoSite } from "@/content/demo-sites";
+import { cn } from "@/lib/cn";
 
 /** A laptop-style browser frame with the demo's home page, and the phone view in front of it. */
 function Preview({ site }: { site: DemoSite }) {
@@ -22,20 +23,22 @@ function Preview({ site }: { site: DemoSite }) {
             {site.address}
           </span>
         </div>
+        {/* sizes: the rendered widths at 390, 768, 1024 and 1440 px viewports (296, 280, 388, 464 px). */}
         <Image
           src={site.desktop.src}
           alt={site.desktop.alt}
           placeholder="blur"
-          sizes="(min-width: 1200px) 520px, (min-width: 768px) 44vw, 86vw"
+          sizes="(min-width: 1200px) 464px, (min-width: 768px) 38vw, 76vw"
           className="block h-auto w-full"
         />
       </div>
-      <div className="absolute right-0 bottom-0 w-[27%] overflow-hidden rounded-[18px] border-[5px] border-ink bg-ink shadow-soft">
+      {/* The phone's bezel uses the editor surface, which stays dark in both themes (as in AppFlowDemo). */}
+      <div className="absolute right-0 bottom-0 w-[27%] overflow-hidden rounded-[18px] border-[5px] border-ed-bg bg-ed-bg shadow-soft ring-1 ring-white/10">
         <Image
           src={site.phone.src}
           alt={site.phone.alt}
           placeholder="blur"
-          sizes="(min-width: 1200px) 150px, (min-width: 768px) 13vw, 24vw"
+          sizes="(min-width: 1200px) 135px, (min-width: 768px) 11vw, 22vw"
           className="block h-auto w-full rounded-[13px]"
         />
       </div>
@@ -43,18 +46,30 @@ function Preview({ site }: { site: DemoSite }) {
   );
 }
 
-/** "Demo websites": the two demo sites, each with a preview, what it shows, and a link to the live demo. */
-export default function DemoSites() {
+/**
+ * "Demo websites": each demo site with a preview, what it shows, and a link that opens the live
+ * demo in a new tab. On the home page (centred, the home spacing) and on the web development
+ * page (left-aligned, with the spacing of that page's blocks).
+ */
+export default function DemoSites({
+  align = "center",
+  className = "py-20 md:py-[120px]",
+}: {
+  align?: "center" | "left";
+  className?: string;
+}) {
   if (demoSites.length === 0) return null;
+  const centred = align === "center";
   return (
-    <section aria-labelledby="demo-sites-title" className="py-20 md:py-[120px]">
+    <section aria-labelledby="demo-sites-title" className={className}>
       <Container>
         <SectionIntro
           id="demo-sites-title"
           title={demoSitesSection.title}
           lead={demoSitesSection.lead}
+          align={align}
         />
-        <ul className="mt-14 grid gap-10 md:grid-cols-2 lg:gap-12">
+        <ul className={cn("grid gap-10 md:grid-cols-2 lg:gap-12", centred ? "mt-14" : "mt-10")}>
           {demoSites.map((site) => (
             <li key={site.href} className="flex flex-col">
               {/* The preview repeats the button's link for pointer users; keyboard and screen readers get the button. */}
@@ -90,7 +105,12 @@ export default function DemoSites() {
             </li>
           ))}
         </ul>
-        <p className="mx-auto mt-12 max-w-[40em] text-center type-small text-muted">
+        <p
+          className={cn(
+            "max-w-[40em] type-small text-muted",
+            centred ? "mx-auto mt-12 text-center" : "mt-10",
+          )}
+        >
           {demoSitesSection.note}{" "}
           <SiteLink
             href={demoSitesSection.all.href}
