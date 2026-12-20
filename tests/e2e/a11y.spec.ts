@@ -13,6 +13,7 @@ const PAGES = [
   "/services/web-development",
   "/services/agentic-automation/whatsapp-bot",
   "/process",
+  "/demo-websites",
   "/about",
   "/contact",
   "/start",

@@ -67,7 +67,13 @@ test.describe("home", () => {
     page.on("request", (request) => {
       if (new URL(request.url()).pathname.startsWith("/demos")) demoRequests.push(request.url());
     });
+    // Proof that this build prefetches next/link targets: the header's Demos link (a next/link
+    // to /demo-websites, in view on load) is fetched ahead of a click.
+    const prefetched = page.waitForRequest((request) =>
+      new URL(request.url()).pathname.startsWith("/demo-websites"),
+    );
     await page.goto("/");
+    await prefetched;
     const section = page.getByRole("region", { name: "Demo websites you can click through" });
     const open = section.getByRole("link", { name: /Open the live demo/ });
     await expect(open).toHaveCount(2);
@@ -77,19 +83,18 @@ test.describe("home", () => {
       await expect(link).toHaveAttribute("target", "_blank");
       await link.hover();
     }
-    await page.waitForTimeout(1000);
+    // Anything the scroll and hovers triggered has finished once the network is quiet.
+    await page.waitForLoadState("networkidle");
     expect(demoRequests).toEqual([]);
   });
 
-  test("the header's Demos link goes to the demo websites section from any page", async ({
-    page,
-  }) => {
+  test("the header's Demos link opens the demo websites page", async ({ page }) => {
     await page.goto("/process");
     await page.getByRole("banner").getByRole("link", { name: "Demos", exact: true }).click();
-    await expect(page).toHaveURL(/\/#demos$/);
-    await expect(
-      page.getByRole("region", { name: "Demo websites you can click through" }),
-    ).toBeInViewport();
+    await expect(page).toHaveURL(/\/demo-websites$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Demo websites" })).toBeVisible();
+    const cards = page.getByRole("region", { name: "Live demos" });
+    await expect(cards.getByRole("link", { name: /Open the live demo/ })).toHaveCount(2);
   });
 
   test("the process stepper shows the step you choose", async ({ page }) => {
@@ -196,22 +201,32 @@ test("the phone menu returns focus to the Menu button when dismissed", async ({ 
   await expect(menuButton).toBeFocused();
 });
 
-test("the phone menu's Demos link lands on the section and stays there", async ({ page }) => {
+test("closing the phone menu keeps the reader's place on the page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/process");
+  await page.evaluate(() => window.scrollTo(0, 1500));
   const menuButton = page.getByRole("button", { name: "Menu" });
   await menuButton.click();
-  await page.getByRole("dialog").getByRole("link", { name: "Demos", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
-  await expect(page).toHaveURL(/\/#demos$/);
-  // Closing the menu returns focus to the Menu button; that must not scroll the page back up
-  // (it did by about 430 px). Let the close animation and any late scroll finish first.
-  await page.waitForTimeout(600);
-  const section = page.getByRole("region", { name: "Demo websites you can click through" });
-  const top = (await section.boundingBox())?.y ?? Number.NaN;
-  expect(top).toBeGreaterThanOrEqual(0);
-  expect(top).toBeLessThan(200);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  // Measured with the menu open: Playwright's click scrolls the button "into view" first, which
+  // is the test moving the page, not the app.
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(500);
+  await page.keyboard.press("Escape");
+  // Focus goes back to Menu when the sheet finishes closing; focusing it must not scroll
+  // (the button sits in the sticky header, inside html's scroll-padding-top).
   await expect(menuButton).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test("the phone menu's Demos link opens the demo websites page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/process");
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Demos", exact: true }).click();
+  await expect(page).toHaveURL(/\/demo-websites$/);
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1, name: "Demo websites" })).toBeVisible();
 });
 
 test.describe("service pages", () => {

@@ -77,6 +77,19 @@ export const workPage = {
   emptyAction: { label: "Contact us", href: "/contact" } satisfies Action,
 } as const;
 
+/**
+ * The demo websites page, where the nav's "Demos" goes. Not /demos: that path belongs to the
+ * demos app (src/config/demos.ts), whose index has no way back to this site.
+ */
+export const demoWebsitesPage = {
+  path: "/demo-websites",
+  updated: "2026-12-21",
+  title: "Demo websites",
+  description:
+    "Demo websites by GetwithUs you can use like a customer: a dental clinic with online booking, and a skincare shop with checkout and order tracking.",
+  lead: "Complete sites we built to show what you get. Open one on your phone or laptop and use it like a customer would.",
+} as const;
+
 export const aboutPage = {
   path: "/about",
   updated: "2026-11-06",

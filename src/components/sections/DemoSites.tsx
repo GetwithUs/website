@@ -4,11 +4,14 @@ import Button from "@/components/ui/Button";
 import Container from "@/components/ui/Container";
 import Icon from "@/components/ui/Icon";
 import SectionIntro from "@/components/ui/SectionIntro";
-import { DEMO_SITES_ID } from "@/config/demos";
 import { demoSites, demoSitesSection, type DemoSite } from "@/content/demo-sites";
 import { cn } from "@/lib/cn";
 
-/** A laptop-style browser frame with the demo's home page, and the phone view in front of it. */
+/**
+ * A laptop-style browser frame with the demo's home page, and the phone view in front of it.
+ * Decorative: it sits inside a link hidden from assistive technology (the button carries the
+ * name), so the images have empty alt text.
+ */
 function Preview({ site }: { site: DemoSite }) {
   return (
     <div className="relative pr-[13%] pb-[9%]">
@@ -25,8 +28,8 @@ function Preview({ site }: { site: DemoSite }) {
         </div>
         {/* sizes: the rendered widths at 390, 768, 1024 and 1440 px viewports (296, 280, 388, 464 px). */}
         <Image
-          src={site.desktop.src}
-          alt={site.desktop.alt}
+          src={site.desktop}
+          alt=""
           placeholder="blur"
           sizes="(min-width: 1200px) 464px, (min-width: 768px) 38vw, 76vw"
           className="block h-auto w-full"
@@ -35,8 +38,8 @@ function Preview({ site }: { site: DemoSite }) {
       {/* The phone's bezel uses the editor surface, which stays dark in both themes (as in AppFlowDemo). */}
       <div className="absolute right-0 bottom-0 w-[27%] overflow-hidden rounded-[18px] border-[5px] border-ed-bg bg-ed-bg shadow-soft ring-1 ring-white/10">
         <Image
-          src={site.phone.src}
-          alt={site.phone.alt}
+          src={site.phone}
+          alt=""
           placeholder="blur"
           sizes="(min-width: 1200px) 135px, (min-width: 768px) 11vw, 22vw"
           className="block h-auto w-full rounded-[13px]"
@@ -48,28 +51,44 @@ function Preview({ site }: { site: DemoSite }) {
 
 /**
  * "Demo websites": each demo site with a preview, what it shows, and a link that opens the live
- * demo in a new tab. On the home page (centred, the home spacing) and on the web development
- * page (left-aligned, with the spacing of that page's blocks).
+ * demo in a new tab. On the home page (centred, with its heading), the web development page
+ * (left-aligned, that page's block spacing) and the /demo-websites page (no heading: the page's
+ * own h1 introduces it).
  */
 export default function DemoSites({
   align = "center",
+  intro = true,
   className = "py-20 md:py-[120px]",
 }: {
   align?: "center" | "left";
+  /** Show the section's own heading and lead. Off where the page heading already says it. */
+  intro?: boolean;
   className?: string;
 }) {
   if (demoSites.length === 0) return null;
   const centred = align === "center";
   return (
-    <section id={DEMO_SITES_ID} aria-labelledby="demo-sites-title" className={className}>
+    <section
+      {...(intro
+        ? { "aria-labelledby": "demo-sites-title" }
+        : { "aria-label": demoSitesSection.label })}
+      className={className}
+    >
       <Container>
-        <SectionIntro
-          id="demo-sites-title"
-          title={demoSitesSection.title}
-          lead={demoSitesSection.lead}
-          align={align}
-        />
-        <ul className={cn("grid gap-10 md:grid-cols-2 lg:gap-12", centred ? "mt-14" : "mt-10")}>
+        {intro ? (
+          <SectionIntro
+            id="demo-sites-title"
+            title={demoSitesSection.title}
+            lead={demoSitesSection.lead}
+            align={align}
+          />
+        ) : null}
+        <ul
+          className={cn(
+            "grid gap-10 md:grid-cols-2 lg:gap-12",
+            intro && (centred ? "mt-14" : "mt-10"),
+          )}
+        >
           {demoSites.map((site) => (
             <li key={site.href} className="flex flex-col">
               {/* The preview repeats the button's link for pointer users; keyboard and screen readers get the button. */}

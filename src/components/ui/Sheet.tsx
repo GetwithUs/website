@@ -36,9 +36,9 @@ export default function Sheet({
           onCloseAutoFocus={(event) => {
             if (!returnFocusRef) return;
             event.preventDefault();
-            // preventScroll: after a same-page link (the menu's "Demos", /#demos) the page has
-            // just scrolled to its target; focusing the header's Menu button would otherwise
-            // scroll it back (the button sits inside html's scroll-padding-top).
+            // preventScroll: the Menu button sits in the sticky header, inside html's
+            // scroll-padding-top, so a plain focus() scrolled the page whenever the menu was
+            // closed (Escape, Close) anywhere below the top. The button is always visible.
             returnFocusRef.current?.focus({ preventScroll: true });
           }}
           className={cn(

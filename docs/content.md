@@ -12,7 +12,7 @@ Before editing copy, read the hard rules in [design.md](design.md#hard-rules-che
 | Navigation                                                                            | `src/config/site.ts` (`primaryNav`) and `src/content/services/catalog.ts` (the services menu) |
 | Home, services index, process, work, about, contact, and start page copy and metadata | `src/content/pages.ts`                                                                        |
 | Home page sections (hero words, headings and leads of every new section)              | `src/content/home.ts`                                                                         |
-| Demo websites section (home and web development pages) and its screenshots            | `src/content/demo-sites.ts`, images in `src/assets/demos/`                                    |
+| Demo websites (home, web development, /demo-websites)                                 | `src/content/demo-sites.ts` (page heading: `pages.ts`), images in `src/assets/demos/`         |
 | Pricing cards and the platform costs line                                             | `src/content/pricing.ts`                                                                      |
 | Payment facts under the pricing cards                                                 | `src/config/site.ts` (`payment`)                                                              |
 | Home page questions                                                                   | `src/content/faqs.ts`                                                                         |

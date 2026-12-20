@@ -4,6 +4,7 @@ import { termsOfService } from "@/content/legal/terms";
 import {
   aboutPage,
   contactPage,
+  demoWebsitesPage,
   processPage,
   servicesPage,
   startPage,
@@ -17,10 +18,12 @@ import {
 } from "@/features/case-studies/getPublishedCaseStudies";
 
 const pageMeta = [
-  ...[aboutPage, contactPage, processPage, servicesPage, startPage, workPage].map((page) => ({
-    title: page.title,
-    description: page.description,
-  })),
+  ...[aboutPage, contactPage, demoWebsitesPage, processPage, servicesPage, startPage, workPage].map(
+    (page) => ({
+      title: page.title,
+      description: page.description,
+    }),
+  ),
   ...allServicePages.map((page) => ({ title: page.name, description: page.seoDescription })),
   { title: privacyPolicy.title, description: privacyPolicy.description },
   { title: termsOfService.title, description: termsOfService.description },

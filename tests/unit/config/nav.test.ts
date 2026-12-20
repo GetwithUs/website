@@ -7,13 +7,19 @@ const hrefs = (hasWork: boolean, hasPosts: boolean) =>
 
 describe("visibleNav", () => {
   it("hides Work and Blog while there is nothing to show behind them", () => {
-    expect(hrefs(false, false)).toEqual(["/process", "/#demos", "/clients", "/about", "/contact"]);
+    expect(hrefs(false, false)).toEqual([
+      "/process",
+      "/demo-websites",
+      "/clients",
+      "/about",
+      "/contact",
+    ]);
   });
 
   it("shows Blog once a post is published", () => {
     expect(hrefs(false, true)).toEqual([
       "/process",
-      "/#demos",
+      "/demo-websites",
       "/clients",
       "/blog",
       "/about",
@@ -24,7 +30,7 @@ describe("visibleNav", () => {
   it("shows Work once a case study is published, independently of Blog", () => {
     expect(hrefs(true, false)).toEqual([
       "/process",
-      "/#demos",
+      "/demo-websites",
       "/clients",
       "/work",
       "/about",
