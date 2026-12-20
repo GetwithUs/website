@@ -12,7 +12,7 @@ import { cn } from "@/lib/cn";
  * Decorative: it sits inside a link hidden from assistive technology (the button carries the
  * name), so the images have empty alt text.
  */
-function Preview({ site }: { site: DemoSite }) {
+function Preview({ site, eager, first }: { site: DemoSite; eager: boolean; first: boolean }) {
   return (
     <div className="relative pr-[13%] pb-[9%]">
       <div className="overflow-hidden rounded-[14px] border border-line-2 bg-card shadow-soft">
@@ -27,12 +27,14 @@ function Preview({ site }: { site: DemoSite }) {
           </span>
         </div>
         {/* sizes: the rendered widths at 390, 768, 1024 and 1440 px viewports (296, 280, 388, 464 px). */}
+        {/* Above the fold (eager), the first card's laptop shot is the page's largest paint. */}
         <Image
           src={site.desktop}
           alt=""
           placeholder="blur"
           sizes="(min-width: 1200px) 464px, (min-width: 768px) 38vw, 76vw"
           className="block h-auto w-full"
+          {...(eager ? { loading: "eager" as const, fetchPriority: first ? "high" : "auto" } : {})}
         />
       </div>
       {/* The phone's bezel uses the editor surface, which stays dark in both themes (as in AppFlowDemo). */}
@@ -58,15 +60,20 @@ function Preview({ site }: { site: DemoSite }) {
 export default function DemoSites({
   align = "center",
   intro = true,
+  eager = false,
   className = "py-20 md:py-[120px]",
 }: {
   align?: "center" | "left";
   /** Show the section's own heading and lead. Off where the page heading already says it. */
   intro?: boolean;
+  /** Load the laptop screenshots at once instead of lazily: only where they're above the fold. */
+  eager?: boolean;
   className?: string;
 }) {
   if (demoSites.length === 0) return null;
   const centred = align === "center";
+  // Under the section's h2 the demo names are h3; with no intro they sit right under the page h1.
+  const Name = intro ? "h3" : "h2";
   return (
     <section
       {...(intro
@@ -89,7 +96,7 @@ export default function DemoSites({
             intro && (centred ? "mt-14" : "mt-10"),
           )}
         >
-          {demoSites.map((site) => (
+          {demoSites.map((site, index) => (
             <li key={site.href} className="flex flex-col">
               {/* The preview repeats the button's link for pointer users; keyboard and screen readers get the button. */}
               <a
@@ -100,10 +107,10 @@ export default function DemoSites({
                 aria-hidden="true"
                 className="block transition-transform duration-300 ease-out hover:-translate-y-1"
               >
-                <Preview site={site} />
+                <Preview site={site} eager={eager} first={index === 0} />
               </a>
               <p className="mt-7 type-small font-semibold text-accent">{site.kind}</p>
-              <h3 className="mt-1 type-h3 text-ink">{site.name}</h3>
+              <Name className="mt-1 type-h3 text-ink">{site.name}</Name>
               <p className="mt-2.5 text-body">{site.summary}</p>
               {/* One column from 768 to 1023 px, where each card is only about 320 px wide. */}
               <ul className="mt-4 grid gap-2 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">

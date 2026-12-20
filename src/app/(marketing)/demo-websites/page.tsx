@@ -31,7 +31,7 @@ export default function DemoWebsitesPage() {
         lead={demoWebsitesPage.lead}
         crumbs={crumbs}
       />
-      <DemoSites intro={false} className="py-16 md:py-20" />
+      <DemoSites intro={false} eager className="py-16 md:py-20" />
       <ClosingCta />
     </>
   );

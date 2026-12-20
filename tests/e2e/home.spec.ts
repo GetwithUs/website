@@ -1,3 +1,4 @@
+import type { Request } from "@playwright/test";
 import { expect, test } from "./support/test";
 
 test.describe("home", () => {
@@ -63,9 +64,10 @@ test.describe("home", () => {
   }) => {
     // next/link prefetches what it links to; links into another zone must be plain <a>, which
     // fetch nothing until clicked (multi-zones guide, "Linking between zones").
+    const isDemos = (request: Request) => new URL(request.url()).pathname.startsWith("/demos");
     const demoRequests: string[] = [];
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname.startsWith("/demos")) demoRequests.push(request.url());
+      if (isDemos(request)) demoRequests.push(request.url());
     });
     // Proof that this build prefetches next/link targets: the header's Demos link (a next/link
     // to /demo-websites, in view on load) is fetched ahead of a click.
@@ -83,8 +85,9 @@ test.describe("home", () => {
       await expect(link).toHaveAttribute("target", "_blank");
       await link.hover();
     }
-    // Anything the scroll and hovers triggered has finished once the network is quiet.
-    await page.waitForLoadState("networkidle");
+    // A prefetch follows a link entering view or a hover within a few hundred ms (the header's
+    // came well inside that). Give one 2 s to appear; waitForRequest timing out is the pass.
+    await expect(page.waitForRequest(isDemos, { timeout: 2000 })).rejects.toThrow();
     expect(demoRequests).toEqual([]);
   });
 

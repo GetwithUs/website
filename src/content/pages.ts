@@ -1,4 +1,5 @@
 import { known, RESPONSE_TIME, site } from "@/config/site";
+import { demoSitesSection } from "@/content/demo-sites";
 
 type Action = { label: string; href: string };
 
@@ -8,7 +9,7 @@ type Action = { label: string; href: string };
  */
 export const homePage = {
   path: "/",
-  updated: "2026-11-06",
+  updated: "2026-12-21",
   hero: {
     title: "We build the software your business runs on.",
     lead: "Websites, mobile apps, WhatsApp bots and calling agents, and the marketing that fills them. Scoped in writing, shipped in weekly demos, and handed over with you owning every account.",
@@ -87,7 +88,8 @@ export const demoWebsitesPage = {
   title: "Demo websites",
   description:
     "Demo websites by GetwithUs you can use like a customer: a dental clinic with online booking, and a skincare shop with checkout and order tracking.",
-  lead: "Complete sites we built to show what you get. Open one on your phone or laptop and use it like a customer would.",
+  // The same lead as the section on the home page, so the two can't drift apart.
+  lead: demoSitesSection.lead,
 } as const;
 
 export const aboutPage = {

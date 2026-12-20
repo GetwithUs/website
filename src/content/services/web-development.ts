@@ -60,5 +60,5 @@ export const webDevelopment: ServiceContent = {
         "It depends on pages and integrations. We give a dated timeline in the written scope before you commit.",
     },
   ],
-  updated: "2026-10-31",
+  updated: "2026-12-21",
 };
