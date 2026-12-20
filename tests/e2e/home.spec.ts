@@ -73,15 +73,23 @@ test.describe("home", () => {
     await expect(open).toHaveCount(2);
     await expect(open.nth(0)).toHaveAttribute("href", "/demos/dental-clinic");
     await expect(open.nth(1)).toHaveAttribute("href", "/demos/skincare");
-    const header = page.getByRole("banner").getByRole("link", { name: "Demos", exact: true });
-    await expect(header).toHaveAttribute("href", "/demos");
     for (const link of [open.nth(0), open.nth(1)]) {
       await expect(link).toHaveAttribute("target", "_blank");
       await link.hover();
     }
-    await header.hover();
     await page.waitForTimeout(1000);
     expect(demoRequests).toEqual([]);
+  });
+
+  test("the header's Demos link goes to the demo websites section from any page", async ({
+    page,
+  }) => {
+    await page.goto("/process");
+    await page.getByRole("banner").getByRole("link", { name: "Demos", exact: true }).click();
+    await expect(page).toHaveURL(/\/#demos$/);
+    await expect(
+      page.getByRole("region", { name: "Demo websites you can click through" }),
+    ).toBeInViewport();
   });
 
   test("the process stepper shows the step you choose", async ({ page }) => {

@@ -217,8 +217,9 @@ function related(page: ServicePage): ServicePage[] {
 
 /**
  * The shared layout of every service page in the final design: header with
- * the page's 3D model, the contextual demo, what you get, the note, how we
- * work, tools, pricing, questions, related services, and the closing band.
+ * the page's 3D model, the contextual demo, what you get, the note, the demo
+ * websites (web development only), how we work, tools, pricing, questions,
+ * related services, and the closing band.
  * Content comes from src/content/services; JSON-LD, metadata, Open Graph
  * images, and sitemap entries are unchanged.
  */

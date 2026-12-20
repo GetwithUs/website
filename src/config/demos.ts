@@ -8,6 +8,12 @@
  */
 export const DEMOS_PATH = "/demos";
 
+/** The id of the "Demo websites" section (src/components/sections/DemoSites.tsx). */
+export const DEMO_SITES_ID = "demos";
+
+/** Where the nav's "Demos" link goes: that section on the home page. */
+export const DEMO_SITES_HREF = `/#${DEMO_SITES_ID}`;
+
 /**
  * True for a path served by the demos app. Links to it must be plain `<a>` tags, not
  * next/link: <Link> prefetches and navigates client-side, which fails across zones

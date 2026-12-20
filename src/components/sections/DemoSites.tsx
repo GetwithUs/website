@@ -4,7 +4,7 @@ import Button from "@/components/ui/Button";
 import Container from "@/components/ui/Container";
 import Icon from "@/components/ui/Icon";
 import SectionIntro from "@/components/ui/SectionIntro";
-import SiteLink from "@/components/ui/SiteLink";
+import { DEMO_SITES_ID } from "@/config/demos";
 import { demoSites, demoSitesSection, type DemoSite } from "@/content/demo-sites";
 import { cn } from "@/lib/cn";
 
@@ -61,7 +61,7 @@ export default function DemoSites({
   if (demoSites.length === 0) return null;
   const centred = align === "center";
   return (
-    <section aria-labelledby="demo-sites-title" className={className}>
+    <section id={DEMO_SITES_ID} aria-labelledby="demo-sites-title" className={className}>
       <Container>
         <SectionIntro
           id="demo-sites-title"
@@ -86,7 +86,8 @@ export default function DemoSites({
               <p className="mt-7 type-small font-semibold text-accent">{site.kind}</p>
               <h3 className="mt-1 type-h3 text-ink">{site.name}</h3>
               <p className="mt-2.5 text-body">{site.summary}</p>
-              <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+              {/* One column from 768 to 1023 px, where each card is only about 320 px wide. */}
+              <ul className="mt-4 grid gap-2 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
                 {site.features.map((feature) => (
                   <li key={feature} className="flex items-start gap-2 type-small text-body">
                     <Icon icon={Check} size={16} className="mt-0.5 shrink-0 text-accent" />
@@ -111,13 +112,7 @@ export default function DemoSites({
             centred ? "mx-auto mt-12 text-center" : "mt-10",
           )}
         >
-          {demoSitesSection.note}{" "}
-          <SiteLink
-            href={demoSitesSection.all.href}
-            className="font-semibold text-accent underline-offset-4 hover:underline"
-          >
-            {demoSitesSection.all.label}
-          </SiteLink>
+          {demoSitesSection.note}
         </p>
       </Container>
     </section>

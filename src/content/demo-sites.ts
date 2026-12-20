@@ -33,7 +33,8 @@ export const demoSitesSection = {
   note: "The businesses are made up. Bookings, orders and payments are pretend, and nothing you type is sent anywhere.",
   open: "Open the live demo",
   newTab: "(opens in a new tab)",
-  all: { label: "All demo websites", href: DEMOS_PATH },
+  // No link to the /demos index: this section already shows every demo, and the index has no
+  // way back to this site.
 } as const;
 
 export const demoSites: readonly DemoSite[] = [
