@@ -27,14 +27,15 @@ function Preview({ site, eager, first }: { site: DemoSite; eager: boolean; first
           </span>
         </div>
         {/* sizes: the rendered widths at 390, 768, 1024 and 1440 px viewports (296, 280, 388, 464 px). */}
-        {/* Above the fold (eager), the first card's laptop shot is the page's largest paint. */}
+        {/* With eager, the first card's laptop shot (the page's largest paint) loads at once with high
+            priority; the rest stay lazy (the second is below the fold on phones). */}
         <Image
           src={site.desktop}
           alt=""
           placeholder="blur"
           sizes="(min-width: 1200px) 464px, (min-width: 768px) 38vw, 76vw"
           className="block h-auto w-full"
-          {...(eager ? { loading: "eager" as const, fetchPriority: first ? "high" : "auto" } : {})}
+          {...(eager && first ? { loading: "eager" as const, fetchPriority: "high" as const } : {})}
         />
       </div>
       {/* The phone's bezel uses the editor surface, which stays dark in both themes (as in AppFlowDemo). */}
@@ -66,7 +67,7 @@ export default function DemoSites({
   align?: "center" | "left";
   /** Show the section's own heading and lead. Off where the page heading already says it. */
   intro?: boolean;
-  /** Load the laptop screenshots at once instead of lazily: only where they're above the fold. */
+  /** Load the first laptop screenshot at once, with high priority: only where it's above the fold. */
   eager?: boolean;
   className?: string;
 }) {
