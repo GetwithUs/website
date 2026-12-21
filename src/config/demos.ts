@@ -9,6 +9,20 @@
 export const DEMOS_PATH = "/demos";
 
 /**
+ * True for a path served by the demos app. Links to it must be plain `<a>` tags, not
+ * next/link: <Link> prefetches and navigates client-side, which fails across zones
+ * (node_modules/next/dist/docs/01-app/02-guides/multi-zones.md, "Linking between zones").
+ */
+export function isDemosPath(href: string): boolean {
+  return (
+    href === DEMOS_PATH ||
+    href.startsWith(`${DEMOS_PATH}/`) ||
+    href.startsWith(`${DEMOS_PATH}?`) ||
+    href.startsWith(`${DEMOS_PATH}#`)
+  );
+}
+
+/**
  * Where the demos are served from, unless DEMOS_ORIGIN overrides it (for example
  * http://localhost:3100 to work on both apps locally).
  *

@@ -1,6 +1,7 @@
 import CtaSection from "@/components/cta/CtaSection";
 import CodeSection from "@/components/home/CodeSection";
 import BlogSection from "@/components/home/BlogSection";
+import DemoSites from "@/components/sections/DemoSites";
 import GetwithusOverviewSection from "@/components/home/GetwithusOverviewSection";
 import HomeFaq from "@/components/home/HomeFaq";
 import HomeHero from "@/components/home/HomeHero";
@@ -40,6 +41,7 @@ export default async function HomePage() {
       <ToolMarquee />
       <ServiceCards />
       <SeeItWorking />
+      <DemoSites />
       <CodeSection />
       <StackSection />
       <ProcessSection />

@@ -36,7 +36,10 @@ export default function Sheet({
           onCloseAutoFocus={(event) => {
             if (!returnFocusRef) return;
             event.preventDefault();
-            returnFocusRef.current?.focus();
+            // preventScroll: the Menu button sits in the sticky header, inside html's
+            // scroll-padding-top, so a plain focus() scrolled the page whenever the menu was
+            // closed (Escape, Close) anywhere below the top. The button is always visible.
+            returnFocusRef.current?.focus({ preventScroll: true });
           }}
           className={cn(
             "fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col overflow-y-auto bg-card px-6 pt-3 pb-6",

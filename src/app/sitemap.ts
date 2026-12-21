@@ -5,6 +5,7 @@ import { termsOfService } from "@/content/legal/terms";
 import {
   aboutPage,
   contactPage,
+  demoWebsitesPage,
   homePage,
   processPage,
   servicesPage,
@@ -51,6 +52,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     entry(servicesPage.path, servicesPage.updated),
     ...allServicePages.map((page) => entry(page.href, page.updated)),
     entry(processPage.path, processPage.updated),
+    entry(demoWebsitesPage.path, demoWebsitesPage.updated),
     entry("/clients", clientsUpdated),
     ...clients.map((client) =>
       entry(`/clients/${client.slug}`, client.updatedAt.toISOString()),

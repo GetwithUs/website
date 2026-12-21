@@ -4,6 +4,7 @@ import CookieSettingsItem from "@/components/analytics/CookieSettingsItem";
 import { InstagramIcon, LinkedInIcon } from "@/components/icons/BrandIcons";
 import Container from "@/components/ui/Container";
 import Logo from "@/components/ui/Logo";
+import SiteLink from "@/components/ui/SiteLink";
 import TrackedLink from "@/components/layout/TrackedLink";
 import { navLinks } from "@/components/layout/nav-links";
 import { known, site } from "@/config/site";
@@ -98,9 +99,9 @@ export default async function Footer() {
             <ul className={listClasses}>
               {companyLinks.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className={linkClasses}>
+                  <SiteLink href={link.href} className={linkClasses}>
                     {link.label}
-                  </Link>
+                  </SiteLink>
                 </li>
               ))}
             </ul>

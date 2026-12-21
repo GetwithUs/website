@@ -70,6 +70,8 @@ type NavLink = {
 /** Header links after "Services". The footer's Company column reuses them. */
 const primaryNav: readonly NavLink[] = [
   { label: "Process", href: "/process" },
+  // Not /demos: that path belongs to the demos app, whose index has no way back to this site.
+  { label: "Demos", href: "/demo-websites" },
   { label: "Clients", href: "/clients" },
   { label: "Blog", href: "/blog", needsPosts: true },
   { label: "Work", href: "/work", needsWork: true },

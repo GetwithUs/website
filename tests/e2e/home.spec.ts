@@ -1,3 +1,4 @@
+import type { Request } from "@playwright/test";
 import { expect, test } from "./support/test";
 
 test.describe("home", () => {
@@ -9,6 +10,7 @@ test.describe("home", () => {
     for (const title of [
       "Five things we build, all in accounts you own",
       "See it working",
+      "Demo websites you can click through",
       "Real code, in your repo, from week one",
       "The stack behind your project",
       "How a project runs",
@@ -55,6 +57,47 @@ test.describe("home", () => {
     await expect(page.getByRole("figure").filter({ hasText: "dental clinic" })).toBeAttached();
     await tabs.getByRole("tab", { name: "Calling agent" }).click();
     await expect(page.getByText("Summary written to your CRM").first()).toBeAttached();
+  });
+
+  test("the demo links open the demos app in a new tab, without prefetching it", async ({
+    page,
+  }) => {
+    // next/link prefetches what it links to; links into another zone must be plain <a>, which
+    // fetch nothing until clicked (multi-zones guide, "Linking between zones").
+    const isDemos = (request: Request) => new URL(request.url()).pathname.startsWith("/demos");
+    const demoRequests: string[] = [];
+    page.on("request", (request) => {
+      if (isDemos(request)) demoRequests.push(request.url());
+    });
+    // Proof that this build prefetches next/link targets: the header's Demos link (a next/link
+    // to /demo-websites, in view on load) is fetched ahead of a click.
+    const prefetched = page.waitForRequest((request) =>
+      new URL(request.url()).pathname.startsWith("/demo-websites"),
+    );
+    await page.goto("/");
+    await prefetched;
+    const section = page.getByRole("region", { name: "Demo websites you can click through" });
+    const open = section.getByRole("link", { name: /Open the live demo/ });
+    await expect(open).toHaveCount(2);
+    await expect(open.nth(0)).toHaveAttribute("href", "/demos/dental-clinic");
+    await expect(open.nth(1)).toHaveAttribute("href", "/demos/skincare");
+    for (const link of [open.nth(0), open.nth(1)]) {
+      await expect(link).toHaveAttribute("target", "_blank");
+      await link.hover();
+    }
+    // A prefetch follows a link entering view or a hover within a few hundred ms (the header's
+    // came well inside that). Give one 2 s to appear; waitForRequest timing out is the pass.
+    await expect(page.waitForRequest(isDemos, { timeout: 2000 })).rejects.toThrow();
+    expect(demoRequests).toEqual([]);
+  });
+
+  test("the header's Demos link opens the demo websites page", async ({ page }) => {
+    await page.goto("/process");
+    await page.getByRole("banner").getByRole("link", { name: "Demos", exact: true }).click();
+    await expect(page).toHaveURL(/\/demo-websites$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Demo websites" })).toBeVisible();
+    const cards = page.getByRole("region", { name: "Live demos" });
+    await expect(cards.getByRole("link", { name: /Open the live demo/ })).toHaveCount(2);
   });
 
   test("the process stepper shows the step you choose", async ({ page }) => {
@@ -159,6 +202,34 @@ test("the phone menu returns focus to the Menu button when dismissed", async ({ 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(menuButton).toBeFocused();
+});
+
+test("closing the phone menu keeps the reader's place on the page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/process");
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  const menuButton = page.getByRole("button", { name: "Menu" });
+  await menuButton.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  // Measured with the menu open: Playwright's click scrolls the button "into view" first, which
+  // is the test moving the page, not the app.
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(500);
+  await page.keyboard.press("Escape");
+  // Focus goes back to Menu when the sheet finishes closing; focusing it must not scroll
+  // (the button sits in the sticky header, inside html's scroll-padding-top).
+  await expect(menuButton).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test("the phone menu's Demos link opens the demo websites page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/process");
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Demos", exact: true }).click();
+  await expect(page).toHaveURL(/\/demo-websites$/);
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1, name: "Demo websites" })).toBeVisible();
 });
 
 test.describe("service pages", () => {

@@ -1,6 +1,7 @@
 import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from "react";
+import { isDemosPath } from "@/config/demos";
 import { cn } from "@/lib/cn";
 
 type Variant = "primary" | "secondary" | "ghost" | "inverse";
@@ -57,8 +58,9 @@ export function buttonClasses({
   return cn(base, variants[variant], sizes[size], className);
 }
 
+/** A page of this app, so next/link can navigate to it. The demos are another app (zone). */
 function isInternal(href: string): boolean {
-  return href.startsWith("/") && !href.startsWith("//");
+  return href.startsWith("/") && !href.startsWith("//") && !isDemosPath(href);
 }
 
 /**

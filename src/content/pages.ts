@@ -1,4 +1,5 @@
 import { known, RESPONSE_TIME, site } from "@/config/site";
+import { demoSitesSection } from "@/content/demo-sites";
 
 type Action = { label: string; href: string };
 
@@ -8,7 +9,7 @@ type Action = { label: string; href: string };
  */
 export const homePage = {
   path: "/",
-  updated: "2026-11-06",
+  updated: "2026-12-21",
   hero: {
     title: "We build the software your business runs on.",
     lead: "Websites, mobile apps, WhatsApp bots and calling agents, and the marketing that fills them. Scoped in writing, shipped in weekly demos, and handed over with you owning every account.",
@@ -75,6 +76,20 @@ export const workPage = {
   emptyTitle: "No published case studies yet",
   emptyText: "We publish work when clients give permission. Ask us for a walkthrough on a call.",
   emptyAction: { label: "Contact us", href: "/contact" } satisfies Action,
+} as const;
+
+/**
+ * The demo websites page, where the nav's "Demos" goes. Not /demos: that path belongs to the
+ * demos app (src/config/demos.ts), whose index has no way back to this site.
+ */
+export const demoWebsitesPage = {
+  path: "/demo-websites",
+  updated: "2026-12-21",
+  title: "Demo websites",
+  description:
+    "Demo websites by GetwithUs you can use like a customer: a dental clinic with online booking, and a skincare shop with checkout and order tracking.",
+  // The same lead as the section on the home page, so the two can't drift apart.
+  lead: demoSitesSection.lead,
 } as const;
 
 export const aboutPage = {
