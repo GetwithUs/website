@@ -2,6 +2,8 @@
 
 Date: 2026-11-01
 
+Update 2026-12-23: phones and tablets (narrower than 768 px, or touch first) and the legal pages keep the still drawing for good, and the clients ring waits for the same first interaction as the page models. three.js now loads only on desktops, after the first interaction; on a throttled phone it cost over a second of main thread for a decorative picture.
+
 ## Context
 
 The owner approved a final design, the prototype in `docs/prototype/final-3d.html`, and asked for every public page to be rebuilt in it (`docs/build-final-prompt.md`, plan in `docs/build-final-plan.md`). It replaces the dark Modern Engineering design ([0012](0012-design-modern-engineering.md)) and the interim motion system ([0013](0013-interim-motion-system.md)), and it uses things the old rules banned: a violet category colour, brand logos in their own colours, soft radial glows, marquees, tilt, magnetic buttons, and text animation.

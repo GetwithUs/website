@@ -116,7 +116,7 @@ Motion and 3D primitives (`src/components/motion`, `src/components/three`), all 
 | `ProcessStepper`                | Circles on a dashed track with a fill and a glowing runner; auto-advances every 2.8 s on screen, pauses 9 s after a click                                                                |
 | `FloatingTiles`, `RotatingSeal` | Logo tiles bobbing at different depths; circular text turning on a path                                                                                                                  |
 | `ChatDemo`, `CallDemo`          | A WhatsApp-style chat and a call screen playing scripts from `src/content/demos.ts`                                                                                                      |
-| `WebGLModel`                    | An inner page's R3F model in its header: a still SVG until the first scroll, pointer move, or key press, then the scene at 30 fps, paused off screen, re-reading colours on theme change |
+| `WebGLModel`                    | An inner page's R3F model in its header: a still SVG until the first scroll, pointer move, or key press, then 30 fps, paused off screen, re-reading theme colours; phones keep the still |
 | `LoopVideo`                     | A short muted looping illustration over its poster frame; plays only on screen, and under reduced motion shows the poster without downloading the video                                  |
 | `TiltCard`, `LazyWhenNear`      | Kept from earlier work: pointer tilt, and loading below-the-fold code when it comes near. Buttons never move toward the pointer (the magnetic pull was removed at the owner's request)   |
 
@@ -144,7 +144,7 @@ Allowed, and only in these places:
 4. Marquees of tool logos and industries.
 5. Tilt on cards and scenes, and the editor rig following the pointer (fine pointers only). Buttons stay still under the pointer; the primary button's glow grows on hover.
 6. The tag sphere, the process stepper, floating tiles, the rotating seal, and the closing band's rings and glow.
-7. Each inner page's WebGL model.
+7. Each inner page's WebGL model, on desktops.
 8. The short looping illustrations (`LoopVideo`), only on screen.
 9. Transitions that answer an action (menus, accordion, dialog, sheet, toast, tabs, theme switch), 150 to 300 ms, ease-out, and loading states.
 

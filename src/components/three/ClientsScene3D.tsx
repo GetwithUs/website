@@ -5,8 +5,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useOnScreen } from "@/components/motion/useOnScreen";
+import { STILL_ONLY_QUERY, useSceneIntent } from "@/components/three/hooks/useSceneIntent";
 import SceneErrorBoundary from "@/components/three/SceneErrorBoundary";
 import { clientInitials } from "@/features/clients/initials";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 
 type ClientSceneCard = {
@@ -99,12 +101,14 @@ type ClientsScene3DProps = {
  *
  * Rendering lifecycle (matches WebGLModel's pattern):
  *  1. The CSS fallback is always visible.
- *  2. The WebGL probe runs only after the section scrolls near the viewport
- *     (IntersectionObserver + 300 px rootMargin). This avoids starting the
- *     GPU process during initial page load.
+ *  2. The WebGL probe runs only after the visitor's first scroll, pointer
+ *     move, or key press (useSceneIntent) and once the section is near the
+ *     viewport (IntersectionObserver + 300 px rootMargin). This keeps the GPU
+ *     process and three.js out of the initial page load.
  *  3. Once near AND probed, the Canvas is mounted.
  *  4. If WebGL is unavailable, the context is lost, or SceneErrorBoundary
- *     catches an error, the CSS fallback stays permanently.
+ *     catches an error, the CSS fallback stays permanently. Phones and
+ *     tablets (STILL_ONLY_QUERY) always get the CSS fallback.
  */
 export default function ClientsScene3D({
   clients,
@@ -124,6 +128,8 @@ export default function ClientsScene3D({
   const onScreen = useOnScreen(wrapperRef, { threshold: 0, rootMargin: "0px" });
 
   const reduce = useReducedMotion();
+  const intent = useSceneIntent();
+  const stillOnly = useMediaQuery(STILL_ONLY_QUERY);
 
   // Set up the near-viewport observer once.
   useEffect(() => {
@@ -141,13 +147,13 @@ export default function ClientsScene3D({
     return () => observer.disconnect();
   }, []);
 
-  // Probe WebGL asynchronously once the section is near
+  // Probe WebGL asynchronously once the visitor has interacted and the section is near
   useEffect(() => {
-    if (near && canRender3D === null) {
+    if (intent && near && canRender3D === null) {
       const supported = hasWebGL2();
       requestAnimationFrame(() => setCanRender3D(supported));
     }
-  }, [near, canRender3D]);
+  }, [intent, near, canRender3D]);
 
   const height = size === "large" ? "h-[520px]" : "h-[380px]";
   const active = onScreen && !reduce;
@@ -175,7 +181,7 @@ export default function ClientsScene3D({
         aria-hidden="true"
         style={{ touchAction: "pan-y" }}
       >
-        {canRender3D === false || clients.length === 0 ? (
+        {stillOnly || canRender3D === false || clients.length === 0 ? (
           <SceneFallback clients={clients} hidden />
         ) : shouldRender ? (
           <SceneErrorBoundary>

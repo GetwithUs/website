@@ -1,6 +1,18 @@
 import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./support/test";
 
+/**
+ * Moves the pointer and scrolls for a few seconds: moves made before the page
+ * hydrates are not seen, so a visitor who keeps moving is what lets 3D load.
+ */
+async function keepInteracting(page: Page) {
+  for (let step = 0; step < 12; step += 1) {
+    await page.mouse.move(100 + (step % 2) * 200, 300);
+    await page.mouse.wheel(0, step % 2 ? -200 : 200);
+    await page.waitForTimeout(400);
+  }
+}
+
 test.describe("home", () => {
   test("renders the hero, the orbit of services, and every section", async ({ page }) => {
     await page.goto("/");
@@ -311,6 +323,32 @@ test.describe("service pages", () => {
       expect(await page.content(), path).not.toContain("[OWNER:");
     }
   });
+
+  test("a phone keeps the still drawing after scrolling: no three.js", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/services/web-development");
+    const panel = page.locator(".model-panel");
+    await expect(panel.locator(".model-still svg")).toBeAttached();
+    await keepInteracting(page);
+    // The canvas wrapper appears as soon as the 3D is allowed, before three.js arrives.
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(1500);
+    await expect(panel.locator(".model-canvas")).toHaveCount(0);
+    expect(await panel.getAttribute("data-live")).toBeNull();
+  });
+});
+
+test("a legal page shows its still drawing only, also after the first interaction", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  const panel = page.locator(".model-panel");
+  await expect(panel.locator(".model-still svg")).toBeAttached();
+  await keepInteracting(page);
+  // The canvas wrapper appears as soon as the 3D is allowed, before three.js arrives.
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1500);
+  await expect(panel.locator(".model-canvas")).toHaveCount(0);
 });
 
 test.describe("looping illustrations", () => {

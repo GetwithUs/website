@@ -213,7 +213,7 @@ Initial JavaScript (module scripts the page loads, gzipped at level 9; the 38.6 
 | `/privacy`, `/terms`                                 | 172.8 KB | 193.8 KB     |
 | `/admin/login`                                       | 178.4 KB | 184.5 KB     |
 
-Every marketing route is now over the earlier 180 KB budget. About 20 KB of the growth is shared by every marketing page (the theme toggle and its store, the new header and menus, `WebGLModel`, the reading progress, and Radix and lucide parts they pull in); the home page adds about 15 KB more for its interactive sections (orbit, sphere, editor, demos, stepper). The model chunk (three, fiber, drei, and the page models) loads only after the first interaction on an inner page: 285.9 KB gzipped, inside the 450 KB budget.
+Every marketing route is now over the earlier 180 KB budget. About 20 KB of the growth is shared by every marketing page (the theme toggle and its store, the new header and menus, `WebGLModel`, the reading progress, and Radix and lucide parts they pull in); the home page adds about 15 KB more for its interactive sections (orbit, sphere, editor, demos, stepper). The model chunk (three, fiber, drei, and the page models) loads only after the first interaction on an inner page, and only on desktops (phones, tablets, and the legal pages keep the still drawings): 285.9 KB gzipped, inside the 450 KB budget.
 
 ### Lighthouse (local)
 
