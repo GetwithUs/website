@@ -47,7 +47,9 @@ export const metadata: Metadata = {
     url: "/",
   },
   twitter: { card: "summary_large_image" },
-  robots: { index: true, follow: true },
+  // No site-wide robots tag: "index, follow" is what crawlers assume anyway, and Next adds
+  // its own "noindex" to 404 and error responses, which a default here would contradict
+  // with a second tag. Pages that must stay out of search set robots themselves.
 };
 
 export const viewport: Viewport = {
