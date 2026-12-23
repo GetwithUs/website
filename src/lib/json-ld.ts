@@ -1,5 +1,7 @@
 import { isFilled, known, site } from "@/config/site";
 import type { FaqItem, ServicePage } from "@/content/types";
+import type { BlogPostView } from "@/features/blog/types";
+import type { ClientView } from "@/features/clients/types";
 import { absoluteUrl } from "@/lib/seo";
 
 type Thing = { "@context"?: "https://schema.org"; "@type": string } & Record<string, unknown>;
@@ -128,4 +130,89 @@ export function aboutPageJsonLd(
   };
 
   return [{ ...org, ...founderNodes }, aboutPage];
+}
+
+/** The site as the publisher (and default author) of its own articles. */
+function publisher(): Thing {
+  return {
+    "@type": "Organization",
+    name: site.name,
+    url: site.url,
+    logo: { "@type": "ImageObject", url: absoluteUrl("/icon.svg") },
+  };
+}
+
+/**
+ * A blog post, from its database row. The author is a person unless it is the site's own
+ * name; the image is the cover, or the post's generated Open Graph card.
+ * Database text goes into a script element, so render this only through JsonLd, which
+ * escapes "<".
+ */
+export function blogPostingJsonLd(
+  post: Pick<
+    BlogPostView,
+    | "title"
+    | "slug"
+    | "author"
+    | "tags"
+    | "coverImageUrl"
+    | "publishedAt"
+    | "createdAt"
+    | "updatedAt"
+  >,
+  description: string,
+): Thing {
+  const path = `/blog/${post.slug}`;
+  const author = post.author.trim();
+  return {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: post.title,
+    description,
+    url: absoluteUrl(path),
+    mainEntityOfPage: absoluteUrl(path),
+    datePublished: (post.publishedAt ?? post.createdAt).toISOString(),
+    dateModified: post.updatedAt.toISOString(),
+    author:
+      author && author.toLowerCase() !== site.name.toLowerCase()
+        ? { "@type": "Person", name: author }
+        : { "@type": "Organization", name: site.name, url: site.url },
+    publisher: publisher(),
+    image: post.coverImageUrl ?? absoluteUrl(`${path}/opengraph-image`),
+    ...(post.tags.length ? { keywords: post.tags.join(", ") } : {}),
+    inLanguage: "en",
+  };
+}
+
+/**
+ * A client case study, from its database row, as an Article about that client. Rendered
+ * only through JsonLd (see blogPostingJsonLd).
+ */
+export function caseStudyJsonLd(
+  client: Pick<
+    ClientView,
+    "name" | "slug" | "industry" | "coverImageUrl" | "logoUrl" | "techStack" | "updatedAt"
+  >,
+  description: string,
+): Thing {
+  const path = `/clients/${client.slug}`;
+  const image = client.coverImageUrl ?? client.logoUrl;
+  const keywords = [client.industry, ...client.techStack]
+    .map((word) => word.trim())
+    .filter(Boolean);
+  return {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    headline: `${client.name} case study`,
+    description,
+    url: absoluteUrl(path),
+    mainEntityOfPage: absoluteUrl(path),
+    dateModified: client.updatedAt.toISOString(),
+    author: { "@type": "Organization", name: site.name, url: site.url },
+    publisher: publisher(),
+    about: { "@type": "Organization", name: client.name },
+    ...(image ? { image } : {}),
+    ...(keywords.length ? { keywords: keywords.join(", ") } : {}),
+    inLanguage: "en",
+  };
 }

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import ExternalLinkButton from "@/components/clients/ExternalLinkButton";
 import MilestoneTimeline from "@/components/clients/MilestoneTimeline";
 import Markdown from "@/components/blog/Markdown";
+import JsonLd from "@/components/layout/JsonLd";
 import Button from "@/components/ui/Button";
 import Container from "@/components/ui/Container";
 import {
@@ -19,6 +20,7 @@ import {
 } from "@/features/clients/case-study";
 import { clientInitials } from "@/features/clients/initials";
 import { formatDate } from "@/lib/dates";
+import { caseStudyJsonLd } from "@/lib/json-ld";
 import { pageMetadata } from "@/lib/seo";
 
 type Props = {
@@ -69,6 +71,7 @@ export default async function ClientDetailPage({ params }: Props) {
 
   return (
     <article className="py-12 sm:py-20">
+      <JsonLd data={caseStudyJsonLd(client, caseStudyDescription(client))} />
       <Container>
         {/* Back Link */}
         <div className="mb-8">
