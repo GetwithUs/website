@@ -15,7 +15,7 @@ export const blogWriteSchema = z.object({
   contentMarkdown: z.string().max(100_000).optional(),
   coverImageUrl: z
     .string()
-    .refine(isBlogBlobUrl, "Cover image must be a Vercel Blob URL")
+    .refine(isBlogBlobUrl, "Upload the cover here instead of pasting a link.")
     .nullable()
     .optional(),
   author: z.string().trim().min(1).max(100).optional(),

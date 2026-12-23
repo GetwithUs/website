@@ -1,8 +1,7 @@
 /**
  * The Vercel Blob store that holds the images uploaded in the admin: blog covers and
  * inline images, client logos and covers. No `@/` imports: next.config.ts loads this file
- * (the image optimizer's allowed hosts and the Content-Security-Policy), and the admin's
- * Markdown preview runs it in the browser, so it can't depend on server-only settings.
+ * for the image optimizer's allowed hosts and the Content-Security-Policy.
  *
  * Only this store, and only the folders the upload routes write to, are trusted. Any
  * *.public.blob.vercel-storage.com would let anyone's store through the image optimizer,

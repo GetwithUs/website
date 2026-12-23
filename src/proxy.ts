@@ -51,6 +51,10 @@ export function proxy(request: NextRequest) {
 }
 
 // Matchers must be literals; "/gwr" is ANALYTICS_PATH and "/demos" is DEMOS_PATH
-// (tests/unit/proxy.test.ts checks they agree). Next adds the RSC file suffixes to each
-// matcher itself, so "/demos/:path*" also runs for /demos.segments/<segment>.segment.rsc.
-export const config = { matcher: ["/admin/:path*", "/gwr/:path*", "/demos/:path*"] };
+// (tests/unit/proxy.test.ts checks they agree, and that every forwarded path runs this proxy).
+// Next adds .json, .rsc and the segment suffix to each matcher itself, so "/demos/:path*" also
+// runs for /demos.rsc and /demos.segments/<segment>.segment.rsc, but not for
+// /demos.prefetch.rsc, which next.config.ts forwards to the demos app too: that one is listed.
+export const config = {
+  matcher: ["/admin/:path*", "/gwr/:path*", "/demos/:path*", "/demos.prefetch.rsc"],
+};

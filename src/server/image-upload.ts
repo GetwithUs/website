@@ -47,7 +47,7 @@ const error = (message: string, status: number) =>
  */
 export async function uploadImage(request: Request, folder: BlobFolder): Promise<Response> {
   // Uploads come from the admin pages on this site; a form on another site can't send one.
-  if (!verifyOrigin(request)) return error("Forbidden", 403);
+  if (!verifyOrigin(request)) return error("Uploads must come from this site's admin pages.", 403);
   try {
     if (!(await getAdmin())) return error("Unauthorized", 401);
   } catch (cause) {
