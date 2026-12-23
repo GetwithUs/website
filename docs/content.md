@@ -67,6 +67,17 @@ Set `client: null` to show "Confidential [industry] client" instead of a name. P
 
 The first published study turns on the Work link in the header and footer, the home page's selected work section, `/work`, its page at `/work/<slug>`, its Open Graph image, and its sitemap entry. With none published, `/work` shows its empty state and the links stay hidden.
 
+## Blog posts and clients in the admin
+
+Blog posts (`/admin/blog`) and clients (`/admin/clients`) live in the database, not in `src/content`. How their fields reach the site:
+
+- **SEO title** (blog): the site adds "| GetwithUs" to every title, so leave it out. A trailing "| GetwithUs" (any case) is dropped when the post is saved and when the page renders.
+- **Meta description**: a post uses its SEO description, then its excerpt. A client case study has no separate field: its description is the tagline plus the first paragraph of the project brief (headings skipped), cut to 160 characters, so write both as plain sentences.
+- **Project brief** (clients): the page already heads it with "Project Overview", so a brief that opens with that heading has it removed. Start with the first paragraph or a different heading.
+- **Logo** (clients): without one, the client shows its initials. The `/clients` banner and the home page show a 3D ring of client cards from four clients up, and the plain cards below that.
+- **Dates** show as the day in India (Asia/Kolkata) on every public page.
+- Each post and case study also gets structured data (`BlogPosting`, `Article`) built from these fields.
+
 ## Add a team member
 
 Add an object to `team` in `src/content/team.ts`:
