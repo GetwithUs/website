@@ -22,6 +22,13 @@
       "when": 1795190607625,
       "tag": "0002_first_lady_mastermind",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798021983051,
+      "tag": "0003_early_nightshade",
+      "breakpoints": true
     }
   ]
 }

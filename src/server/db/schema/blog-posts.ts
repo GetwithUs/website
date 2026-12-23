@@ -32,8 +32,8 @@ export const blogPosts = pgTable(
     seoTitle: text("seo_title"),
     seoDescription: text("seo_description"),
   },
+  // The unique constraint on slug already indexes it.
   (table) => [
-    index("blog_posts_slug_idx").on(table.slug),
     index("blog_posts_status_idx").on(table.status),
     index("blog_posts_published_at_idx").on(table.publishedAt.desc()),
   ],

@@ -17,7 +17,11 @@ export const notifications = pgTable(
     readAt: timestamptz("read_at"),
     createdAt: createdAt(),
   },
-  (table) => [index("notifications_read_created_idx").on(table.readAt, table.createdAt.desc())],
+  (table) => [
+    index("notifications_read_created_idx").on(table.readAt, table.createdAt.desc()),
+    // The lead timeline's deliveries and ON DELETE SET NULL when the cleanup deletes a lead.
+    index("notifications_lead_idx").on(table.leadId),
+  ],
 );
 
 /** One row per channel a notification fanned out to, so admins can see what was delivered where. */

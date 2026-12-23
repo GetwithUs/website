@@ -28,6 +28,8 @@ export const leads = pgTable(
     existingUrl: text("existing_url"),
     referral: text("referral"),
     meta: jsonb("meta").$type<LeadMeta>().notNull().default({}),
+    /** The integration API's Idempotency-Key header, so a retried request finds its first lead. */
+    idempotencyKey: text("idempotency_key").unique(),
     createdAt: createdAt(),
     updatedAt: timestamptz("updated_at")
       .notNull()

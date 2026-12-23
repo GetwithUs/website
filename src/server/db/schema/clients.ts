@@ -51,8 +51,8 @@ export const clients = pgTable(
       .defaultNow()
       .$onUpdate(() => new Date()),
   },
+  // The unique constraint on slug already indexes it.
   (table) => [
-    index("clients_slug_idx").on(table.slug),
     index("clients_status_idx").on(table.status),
     index("clients_display_order_idx").on(table.displayOrder),
     index("clients_is_featured_idx").on(table.isFeatured),
