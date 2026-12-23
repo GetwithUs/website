@@ -63,6 +63,12 @@ Every inner page has one procedural R3F model in its header (`components/three/m
 - Colours come from the CSS tokens (`readModelPalette`), re-read on the `themechange` event the theme toggle dispatches, so a model follows the theme without remounting.
 - Any error inside a model drops the page to tier `none` (the still stays) through `SceneErrorBoundary`; a lost WebGL context does the same.
 
+## Analytics and the cookie banner
+
+PostHog (`src/lib/analytics.ts`) loads after the page, when the browser is idle, and only its slim build with the analytics extensions (`src/lib/posthog-client.ts`): autocapture and page views, heatmaps, dead clicks, and web vitals. The session recorder extension (`src/lib/posthog-recorder.ts`) is handed to PostHog only for a visitor who has accepted cookies, and only then does PostHog fetch the recording library itself, through `/gwr`.
+
+The cookie banner is in the server HTML, hidden. An inline script in the root layout's `<head>` (`src/lib/consent-script.ts`) reads the choice PostHog stored and sets `data-consent` on `<html>` before first paint: `ask` shows the banner in the first paint, `granted` and `denied` keep it hidden, and no attribute (analytics off, Do Not Track, Global Privacy Control) means there is nothing to ask. A choice made before PostHog has loaded is kept and applied once it has; nothing is sent before then. Shown seconds later, after PostHog had loaded, the banner was the largest paint on a phone and so the page's LCP.
+
 ## Cache Components rules
 
 `cacheComponents: true` makes every route static by default and requires anything request-specific to sit inside `<Suspense>`.

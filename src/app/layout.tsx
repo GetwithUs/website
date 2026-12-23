@@ -3,7 +3,9 @@ import { Bricolage_Grotesque, Figtree, JetBrains_Mono } from "next/font/google";
 import SkipLink from "@/components/layout/SkipLink";
 import SplashWrapper from "@/components/splash/SplashWrapper";
 import Toast from "@/components/ui/Toast";
+import { publicEnv } from "@/config/public-env";
 import { site } from "@/config/site";
+import { consentScript } from "@/lib/consent-script";
 import { THEME_SCRIPT } from "@/lib/theme";
 import "@/styles/globals.css";
 
@@ -69,6 +71,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         {/* Applies the stored theme before first paint (src/lib/theme.ts); the CSP allows inline scripts. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* Reads the stored cookie choice so the banner can be in the first paint (src/lib/consent-script.ts). */}
+        {publicEnv.posthogKey ? (
+          <script dangerouslySetInnerHTML={{ __html: consentScript(publicEnv.posthogKey) }} />
+        ) : null}
         {/* Prevents first-paint flash of content when splash plays */}
         <script dangerouslySetInnerHTML={{ __html: SPLASH_CHECK_SCRIPT }} />
       </head>

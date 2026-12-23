@@ -1,6 +1,7 @@
-import type { CaptureResult, PostHog } from "posthog-js";
+import type { CaptureResult, PostHog, PostHogConfig } from "posthog-js/dist/module.slim";
 import { ANALYTICS_PATH, posthogHosts } from "@/config/analytics";
 import { publicEnv } from "@/config/public-env";
+import { storedConsent } from "@/lib/consent-script";
 
 /** The product events the site sends. Pageviews, clicks, and page speed are captured automatically. */
 export type AnalyticsEvent =
@@ -18,7 +19,10 @@ type EventProperties = Record<string, string | number | boolean | readonly strin
  * The visitor's cookie choice. "unavailable" until PostHog has loaded, and for
  * good when analytics is off, blocked, or the browser sends Do Not Track or
  * Global Privacy Control (which PostHog reads as "denied"): then there is no
- * choice to offer, so neither the banner nor Cookie settings appears.
+ * choice to offer, so neither the banner nor Cookie settings appears. The one
+ * exception: when the script in <head> found no stored choice
+ * (src/lib/consent-script.ts), the page starts at "pending" with the banner
+ * open, so it is there from the first paint.
  */
 export type ConsentStatus = "unavailable" | "pending" | "granted" | "denied";
 export type ConsentView = { status: ConsentStatus; open: boolean };
@@ -44,8 +48,13 @@ const queue: QueuedEvent[] = [];
 const QUEUE_LIMIT = 20;
 
 const UNAVAILABLE: ConsentView = { status: "unavailable", open: false };
-let consent: ConsentView = UNAVAILABLE;
+let consent: ConsentView =
+  storedConsent() === "ask" ? { status: "pending", open: true } : UNAVAILABLE;
 const listeners = new Set<() => void>();
+// A choice made on the banner before PostHog had loaded, applied as soon as it has.
+let earlyChoice: boolean | null = null;
+// Each choice gets a number, so a slower Accept never overrides a later Decline.
+let choices = 0;
 
 function setConsent(next: ConsentView): void {
   consent = next;
@@ -81,15 +90,50 @@ function setHeatmaps(on: boolean): void {
 }
 
 /**
+ * PostHog's session recorder extension, handed to PostHog only for a visitor
+ * who has accepted. Only then does PostHog fetch the recording library itself
+ * (rrweb, about 70 KB gzipped) through ANALYTICS_PATH, and only while recording
+ * is on in the project settings. Null if it cannot be fetched; the visit is
+ * then counted without a recording.
+ */
+async function loadRecorder(): Promise<PostHogConfig["__extensionClasses"] | null> {
+  try {
+    const { SessionReplayExtensions } = await import("@/lib/posthog-recorder");
+    return SessionReplayExtensions;
+  } catch {
+    return null;
+  }
+}
+
+/** Opts PostHog in (fetching the recorder first) or out, unless a later choice has been made since. */
+async function applyChoice(posthog: PostHog, accept: boolean): Promise<void> {
+  const choice = ++choices;
+  if (accept) {
+    const recorder = await loadRecorder();
+    if (choice !== choices) return;
+    // opt_in_capturing starts the recorder from these classes when it leaves cookieless counting.
+    if (recorder) {
+      posthog.set_config({
+        __extensionClasses: { ...posthog.config.__extensionClasses, ...recorder },
+      });
+    }
+    posthog.opt_in_capturing();
+  } else {
+    posthog.opt_out_capturing();
+  }
+  setHeatmaps(accept);
+}
+
+/**
  * Accept: cookies, session recording, heatmaps, and one visitor across visits.
  * Decline: back to anonymous counting of visits and clicks with no cookies, and
- * any recording and heatmaps stop.
+ * any recording and heatmaps stop. A choice made before PostHog has loaded is
+ * kept and applied once it has; until then nothing is sent at all.
  */
 export function chooseConsent(accept: boolean): void {
-  if (!client || consent.status === "unavailable") return;
-  if (accept) client.opt_in_capturing();
-  else client.opt_out_capturing();
-  setHeatmaps(accept);
+  if (consent.status === "unavailable") return;
+  if (client) void applyChoice(client, accept);
+  else earlyChoice = accept;
   setConsent({ status: accept ? "granted" : "denied", open: false });
 }
 
@@ -228,9 +272,21 @@ function beforeSend(event: CaptureResult): CaptureResult | null {
   return withoutEmails(clean) as CaptureResult;
 }
 
+/**
+ * PostHog's slim build with only the parts this site uses (src/lib/posthog-client.ts),
+ * about half the size of the default bundle. The session recorder is added only
+ * with consent (loadRecorder); surveys, feature flags, product tours, and the
+ * rest are switched off below and not downloaded at all.
+ */
 async function load(key: string): Promise<void> {
-  const { default: posthog } = await import("posthog-js");
+  // A visitor who already accepted (or just did, on the banner) is recorded from the start.
+  const recording = storedConsent() === "granted" || earlyChoice === true;
+  const [{ posthog, AnalyticsExtensions }, recorder] = await Promise.all([
+    import("@/lib/posthog-client"),
+    recording ? loadRecorder() : null,
+  ]);
   posthog.init(key, {
+    __extensionClasses: { ...AnalyticsExtensions, ...recorder },
     api_host: ANALYTICS_PATH,
     ui_host: posthogHosts(publicEnv.posthogRegion).app,
     defaults: "2026-08-30",
@@ -269,9 +325,14 @@ async function load(key: string): Promise<void> {
   client = posthog;
   const status = browserAsksNotToTrack() ? "unavailable" : posthog.get_explicit_consent_status();
   if (status === "granted") setHeatmaps(true);
-  setConsent({ status, open: status === "pending" });
+  // Events from before PostHog loaded go out under the choice stored then (none: no cookies).
   for (const { event, properties, page, at } of queue.splice(0)) {
     posthog.capture(event, { ...properties, ...page }, { timestamp: at });
+  }
+  if (status === "pending" && earlyChoice !== null) {
+    await applyChoice(posthog, earlyChoice);
+  } else {
+    setConsent({ status, open: status === "pending" });
   }
 }
 
@@ -285,7 +346,8 @@ export function startAnalytics(): void {
   started = true;
   const run = () => {
     load(key).catch(() => {
-      // Blocked or offline: the site works the same without analytics.
+      // Blocked or offline: the site works the same without analytics, and the banner closes.
+      if (!client) setConsent(UNAVAILABLE);
     });
   };
   // Older Safari has no requestIdleCallback, although the DOM types say every browser does.
