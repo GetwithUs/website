@@ -106,7 +106,20 @@ Every variable is validated at build and at startup by `src/config/env.ts`; the 
 
 ## Deployment
 
-Vercel for the app, Neon for Postgres, Resend for email. In short: create the Neon branches, verify the sending domain in Resend, set every variable in Vercel, deploy, run `pnpm db:migrate` against production from a secure shell, attach the domain, and confirm the daily cron. The full list with checkboxes is [docs/launch-checklist.md](docs/launch-checklist.md).
+Vercel for the app, Neon for Postgres, Resend for email. In short: create the Neon branches, verify the sending domain in Resend, set every variable in Vercel, deploy, run the migration workflow (below), attach the domain, and confirm the daily cron. The full list with checkboxes is [docs/launch-checklist.md](docs/launch-checklist.md).
+
+### Database migrations
+
+Every merge to `main` deploys, but nothing applies migrations on its own. Production migrations run from GitHub Actions, so production credentials never sit on a laptop: **Migrate production database** (`.github/workflows/db-migrate.yml`) runs `pnpm db:migrate` against the `DATABASE_URL` secret of the `production` environment.
+
+- When: after merging a pull request that adds a file to `src/server/db/migrations`. Write migrations so the code already live keeps working with the new schema (add columns and tables first, remove old ones in a later change), because Vercel may deploy before or after the migration runs.
+- How: Actions, Migrate production database, Run workflow, branch `main` (runs from any other branch are skipped). A required reviewer approves the run, and the log ends with "migrations applied successfully".
+- Owner setup, once: in Settings, Environments, create `production`; add **Required reviewers**; limit **Deployment branches and tags** to `main`; add the environment secret `DATABASE_URL` with the production branch's direct (unpooled) Neon connection string for the owner role. Keep production database credentials only there and in Vercel.
+
+### Backups and error alerts
+
+- **Database backup** (`.github/workflows/db-backup.yml`) dumps the database every night, encrypts the dump with age, and keeps it as a 30-day artifact. It needs a `BACKUP_DATABASE_URL` secret (a read-only role) and a `BACKUP_AGE_RECIPIENT` variable (the public key); until then it skips with a notice. Setup, restore, and the Vercel Blob images: [docs/restore.md](docs/restore.md).
+- Server errors are logged as one JSON line each, and posted to `ERROR_ALERT_WEBHOOK_URL` when it is set: [docs/architecture.md](docs/architecture.md#error-tracking).
 
 ## Documentation
 
@@ -116,6 +129,7 @@ Vercel for the app, Neon for Postgres, Resend for email. In short: create the Ne
 - [docs/notifications.md](docs/notifications.md): channels, enabling Slack and WhatsApp, the WhatsApp template
 - [docs/design.md](docs/design.md): tokens, type, components, motion, and the hard rules as a checklist
 - [docs/launch-checklist.md](docs/launch-checklist.md): everything to do before and at launch
+- [docs/restore.md](docs/restore.md): Neon's restore window, the nightly encrypted backup, restoring it into a Neon branch, and copying the Blob images
 - [docs/decisions/](docs/decisions/): one short record per major decision
 - [docs/handoff.md](docs/handoff.md): what the owner must supply, deviations from the specification, measurements, and known limitations
 - [docs/design-lab/README.md](docs/design-lab/README.md): five explored website directions, their evaluation, and the selected design, Modern Engineering, refined (live at `/design` in development); [design-system.md](docs/design-lab/design-system.md) documents the selected system and [design-system-hybrid.md](docs/design-lab/design-system-hybrid.md) the alternative
