@@ -27,6 +27,10 @@ type Props = {
   params: Promise<{ slug: string }>;
 };
 
+// A client published after the last deploy has no prerendered page; like /blog/[slug], the
+// page may block while it renders on first visit instead of failing with a 500.
+export const instant = false;
+
 export async function generateStaticParams() {
   const slugs = await listPublishedClientSlugs();
   // Cache Components needs at least one param; the placeholder 404s at runtime.
