@@ -20,12 +20,25 @@ const defaultImage = {
   alt: `${site.name}: software your business runs on`,
 };
 
+const escapedName = site.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// One or more trailing "| GetwithUs", in any letter case and with any spacing around the bar.
+const trailingSiteName = new RegExp(`(?:\\s*\\|\\s*${escapedName}\\s*)+$`, "i");
+
+/**
+ * The title without a trailing "| GetwithUs" (any case, any spacing, once or repeated), which
+ * the title template adds itself. Admin SEO titles often carry it already.
+ */
+export function withoutSiteName(title: string): string {
+  return title.replace(trailingSiteName, "").trim();
+}
+
 /**
  * Metadata for one page: a unique title and description, the canonical URL, and
  * Open Graph and Twitter fields with the default card unless the segment has its own.
+ * A title that already ends in the site name keeps only the one the template adds.
  */
 export function pageMetadata({
-  title,
+  title: rawTitle,
   description,
   path,
   absoluteTitle = false,
@@ -33,6 +46,7 @@ export function pageMetadata({
 }: PageMetadataInput): Metadata {
   // Omit the key entirely when the segment has its own image; even `images: undefined` hides it.
   const images = ownImage ? {} : { images: [defaultImage] };
+  const title = absoluteTitle ? rawTitle : withoutSiteName(rawTitle) || rawTitle;
   const fullTitle = absoluteTitle ? title : `${title} | ${site.name}`;
   return {
     title: absoluteTitle ? { absolute: title } : title,

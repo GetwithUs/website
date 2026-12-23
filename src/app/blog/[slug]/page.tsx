@@ -6,7 +6,7 @@ import Markdown from "@/components/blog/Markdown";
 import Container from "@/components/ui/Container";
 import { getPostBySlug, listPublishedSlugs } from "@/features/blog/service";
 import { formatDate } from "@/lib/dates";
-import { pageMetadata } from "@/lib/seo";
+import { pageMetadata, withoutSiteName } from "@/lib/seo";
 
 export const instant = false;
 
@@ -25,7 +25,8 @@ export async function generateMetadata({
   const post = await getPostBySlug(slug);
   if (!post) return {};
 
-  const title = post.seoTitle || post.title;
+  // The template adds the brand, so an SEO title that already ends with it is trimmed.
+  const title = withoutSiteName(post.seoTitle ?? "") || post.title;
   const description = post.seoDescription || post.excerpt || `Read ${post.title} on GetwithUs.`;
   const base = pageMetadata({
     title,
