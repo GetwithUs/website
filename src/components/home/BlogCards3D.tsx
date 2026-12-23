@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import type { BlogPostView } from "@/features/blog/types";
+import { formatDate } from "@/lib/dates";
 
 /**
  * Three blog post cards that tilt on mouse hover using CSS transforms and
@@ -88,13 +89,8 @@ function BlogCard({ post }: { post: BlogPostView }) {
       {/* Text content */}
       <div className="p-5">
         <p className="text-xs font-medium text-muted">
-          {post.publishedAt
-            ? new Date(post.publishedAt).toLocaleDateString("en-IN", {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              })
-            : ""}
+          {/* The shared formatter's fixed zone keeps the server render and hydration on one day. */}
+          {post.publishedAt ? formatDate(post.publishedAt) : ""}
           {post.publishedAt ? " · " : ""}
           {post.author}
         </p>
