@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, not, or } from "drizzle-orm";
+import { and, count, desc, eq, ilike, not, or, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/server/db/client";
 import { slugify } from "@/features/blog/slug";
@@ -11,6 +11,17 @@ import {
 export const BLOG_TAG = "blog-posts";
 const BLOG_PAGE_SIZE = 9;
 export { slugify };
+
+/**
+ * Newest published first. A post with no publish date goes last instead of first
+ * (Postgres puts NULL first in DESC), and the creation time then the ID break ties,
+ * so pages never repeat or skip a post. The first key is blog_posts_published_at_idx's order.
+ */
+export const newestPublishedFirst = [
+  sql`${blogPosts.publishedAt} desc nulls last`,
+  desc(blogPosts.createdAt),
+  desc(blogPosts.id),
+];
 
 // Public reads, cached until a publish/edit/delete invalidates BLOG_TAG. A successful read is
 // cached for hours; a failed one (the database is down or timing out) caches its empty fallback
@@ -26,7 +37,7 @@ async function cachedPublished(limit: number): Promise<BlogPost[]> {
       .select()
       .from(blogPosts)
       .where(eq(blogPosts.status, "published"))
-      .orderBy(desc(blogPosts.publishedAt))
+      .orderBy(...newestPublishedFirst)
       .limit(limit);
     cacheLife("hours");
     return rows;
@@ -50,7 +61,7 @@ async function cachedPage(page: number): Promise<{
         .select()
         .from(blogPosts)
         .where(eq(blogPosts.status, "published"))
-        .orderBy(desc(blogPosts.publishedAt))
+        .orderBy(...newestPublishedFirst)
         .limit(BLOG_PAGE_SIZE)
         .offset(offset),
       db.select({ value: count() }).from(blogPosts).where(eq(blogPosts.status, "published")),
@@ -89,7 +100,7 @@ async function cachedSlugs(): Promise<string[]> {
       .select({ slug: blogPosts.slug })
       .from(blogPosts)
       .where(eq(blogPosts.status, "published"))
-      .orderBy(desc(blogPosts.publishedAt));
+      .orderBy(...newestPublishedFirst);
     cacheLife("hours");
     return rows.map((row) => row.slug);
   } catch {
@@ -129,7 +140,7 @@ async function cachedSitemapEntries(): Promise<{ slug: string; lastModified: Dat
       })
       .from(blogPosts)
       .where(eq(blogPosts.status, "published"))
-      .orderBy(desc(blogPosts.publishedAt));
+      .orderBy(...newestPublishedFirst);
     cacheLife("hours");
     return rows.map((row) => ({
       slug: row.slug,
@@ -194,7 +205,7 @@ export async function listPostsAdmin(opts: AdminListOptions = {}): Promise<{
       .select()
       .from(blogPosts)
       .where(where)
-      .orderBy(desc(blogPosts.createdAt))
+      .orderBy(desc(blogPosts.createdAt), desc(blogPosts.id))
       .limit(pageSize)
       .offset((page - 1) * pageSize),
     db.select({ value: count() }).from(blogPosts).where(where),
