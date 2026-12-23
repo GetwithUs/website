@@ -1,4 +1,4 @@
-import type { FormEvent, ReactNode } from "react";
+import { useId, type FormEvent, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import { formCopy } from "@/content/forms";
 
@@ -8,6 +8,8 @@ type StepFrameProps = {
   onBack?: () => void;
   /** Continue stays disabled until the step validates. */
   canContinue: boolean;
+  /** While Continue is disabled: what is still missing, shown beside it and tied to it. */
+  missing?: readonly string[];
   submitLabel?: string;
   loading?: boolean;
   children: ReactNode;
@@ -19,10 +21,13 @@ export default function StepFrame({
   onSubmit,
   onBack,
   canContinue,
+  missing = [],
   submitLabel = formCopy.continue,
   loading = false,
   children,
 }: StepFrameProps) {
+  const missingId = useId();
+  const showMissing = !canContinue && missing.length > 0;
   return (
     <form onSubmit={onSubmit} noValidate className="relative grid gap-6">
       <h2 data-step-heading tabIndex={-1} className="type-h3 outline-none">
@@ -35,9 +40,19 @@ export default function StepFrame({
             {formCopy.back}
           </Button>
         ) : null}
-        <Button type="submit" disabled={!canContinue} loading={loading}>
+        <Button
+          type="submit"
+          disabled={!canContinue}
+          loading={loading}
+          aria-describedby={showMissing ? missingId : undefined}
+        >
           {submitLabel}
         </Button>
+        {showMissing ? (
+          <p id={missingId} className="type-small text-body">
+            {missing.join(" ")}
+          </p>
+        ) : null}
       </div>
     </form>
   );

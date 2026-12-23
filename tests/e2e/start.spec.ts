@@ -10,18 +10,29 @@ test("the project brief validates each step, keeps the draft, and reaches the co
   await page.goto("/start");
   const proceed = page.getByRole("button", { name: "Continue" });
 
-  // Step 1: Continue waits for at least one service.
+  // Step 1: Continue waits for at least one service, and says so beside the button.
   await expect(proceed).toBeDisabled();
+  await expect(proceed).toHaveAccessibleDescription("Choose at least one service.");
+  await expect(page.getByText("Choose at least one service.")).toBeVisible();
   await page.locator("label", { has: page.locator("input[value=app-development]") }).click();
   await page.locator("label", { has: page.locator("input[value=whatsapp-bot]") }).click();
   await expect(proceed).toBeEnabled();
+  await expect(page.getByText("Choose at least one service.")).toHaveCount(0);
   await proceed.click();
 
-  // Step 2: too short a description is held back.
+  // Step 2: too short a description, or a web address with no real host, is held back.
   const description = page.getByLabel(/Describe what you want built/);
   await description.fill("An app.");
   await expect(proceed).toBeDisabled();
+  await expect(proceed).toHaveAccessibleDescription(
+    "Write at least 40 characters so we understand the project.",
+  );
   await description.fill(DESCRIPTION);
+  await page.getByLabel(/Existing website/).fill("example");
+  await expect(proceed).toBeDisabled();
+  await expect(proceed).toHaveAccessibleDescription(
+    "Enter a web address, for example example.com.",
+  );
   await page.getByLabel(/Existing website/).fill("example.com");
 
   // A refresh keeps the draft (sessionStorage); Back keeps earlier answers.
@@ -33,8 +44,12 @@ test("the project brief validates each step, keeps the draft, and reaches the co
   await page.getByRole("button", { name: "Continue" }).click();
 
   // Step 3: budget and timeline.
-  await page.getByText("Not sure yet").click();
-  await page.getByText("Exploring").click();
+  await expect(proceed).toHaveAccessibleDescription(
+    "Choose a budget range, or Not sure yet. Choose a timeline.",
+  );
+  await page.getByText("Not sure yet", { exact: true }).click();
+  await expect(proceed).toHaveAccessibleDescription("Choose a timeline.");
+  await page.getByText("Exploring", { exact: true }).click();
   await page.getByRole("button", { name: "Continue" }).click();
 
   // Step 4: details, then submit.

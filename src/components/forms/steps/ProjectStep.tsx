@@ -2,7 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
+import { whatIsMissing } from "@/components/forms/steps/missing";
 import StepFrame from "@/components/forms/steps/StepFrame";
 import Field from "@/components/ui/Field";
 import Input from "@/components/ui/Input";
@@ -21,6 +22,7 @@ export default function ProjectStep() {
     defaultValues: { description: draft.description, existingUrl: draft.existingUrl },
     mode: "onChange",
   });
+  const missing = whatIsMissing(briefStepSchemas.project, useWatch({ control: form.control }));
   const { errors, touchedFields, isValid } = form.formState;
 
   useEffect(
@@ -37,6 +39,7 @@ export default function ProjectStep() {
     <StepFrame
       title={formCopy.brief.steps[1]}
       canContinue={isValid}
+      missing={missing}
       onBack={() => goTo(1)}
       onSubmit={form.handleSubmit(() => goTo(3))}
     >
