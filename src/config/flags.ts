@@ -13,6 +13,7 @@ export const flags = {
     env.WHATSAPP_NOTIFY_TO &&
     env.WHATSAPP_TEMPLATE_NAME,
   ),
+  // Both keys or neither: a Vercel production build stops when only one is set (env.ts).
   turnstile: Boolean(env.TURNSTILE_SECRET_KEY && env.NEXT_PUBLIC_TURNSTILE_SITE_KEY),
   analytics: Boolean(env.NEXT_PUBLIC_POSTHOG_KEY),
   integrationsApi: Boolean(env.LEADS_API_KEY),

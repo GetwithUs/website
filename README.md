@@ -43,7 +43,7 @@ Open http://localhost:3000. With `EMAIL_TRANSPORT=console` (the default in `.env
 
 To sign in to `/admin`, put your email in `ADMIN_EMAILS`, request a link at `/admin/login`, and open the link printed in the terminal.
 
-Running a production build locally (`pnpm build`, then `pnpm start`) behaves differently: with the console transport, production builds only log that an email was suppressed, so codes and sign-in links never reach production logs. To see them while trying a production build, build and start with `NEXT_PUBLIC_TEST_HOOKS=1`, and set `NEXT_PUBLIC_SITE_URL` to the address you open (the forms' Origin check uses it), for example `NEXT_PUBLIC_TEST_HOOKS=1 NEXT_PUBLIC_SITE_URL=http://localhost:3001 pnpm build`, then `pnpm start -p 3001` with the same two variables. Never deploy a build made with `NEXT_PUBLIC_TEST_HOOKS=1`.
+Running a production build locally (`pnpm build`, then `pnpm start`) behaves differently: with the console transport, production builds only log an error that an email was not sent, so codes and sign-in links never reach production logs. To see them while trying a production build, build and start with `NEXT_PUBLIC_TEST_HOOKS=1`, and set `NEXT_PUBLIC_SITE_URL` to the address you open (the forms' Origin check uses it), for example `NEXT_PUBLIC_TEST_HOOKS=1 NEXT_PUBLIC_SITE_URL=http://localhost:3001 pnpm build`, then `pnpm start -p 3001` with the same two variables. Never deploy a build made with `NEXT_PUBLIC_TEST_HOOKS=1`.
 
 ## Scripts
 
