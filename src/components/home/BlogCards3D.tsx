@@ -60,31 +60,26 @@ function BlogCard({ post }: { post: BlogPostView }) {
         willChange: "transform",
       }}
     >
-      {/* Cover image or gradient */}
-      <div className="relative aspect-[16/9] overflow-hidden bg-bg-soft">
-        {post.coverImageUrl ? (
+      {/* The cover, when the post has one; no empty placeholder block otherwise. */}
+      {post.coverImageUrl ? (
+        <div className="relative aspect-[16/9] overflow-hidden bg-bg-soft">
           <Image
             src={post.coverImageUrl}
-            alt={post.title}
+            alt=""
             fill
             className="object-cover transition-transform duration-500 group-hover:scale-105"
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 400px"
           />
-        ) : (
+          {/* Teal highlight on hover */}
           <div
-            className="absolute inset-0 bg-gradient-to-br from-accent-soft via-bg-soft to-bg-soft"
-            aria-hidden="true"
-          >
-            {/* Decorative teal glow dot */}
-            <div className="absolute top-6 left-6 h-16 w-16 rounded-full bg-accent opacity-20 blur-xl" />
-          </div>
-        )}
-        {/* Teal highlight on hover */}
-        <div
-          className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-          style={{ background: "radial-gradient(circle at 50% 0%, rgb(10 107 116 / 0.08), transparent 70%)" }}
-        />
-      </div>
+            className="absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+            style={{
+              background:
+                "radial-gradient(circle at 50% 0%, rgb(10 107 116 / 0.08), transparent 70%)",
+            }}
+          />
+        </div>
+      ) : null}
 
       {/* Text content */}
       <div className="p-5">
