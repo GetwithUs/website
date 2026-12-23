@@ -23,7 +23,7 @@ import Button from "@/components/ui/Button";
 import Container from "@/components/ui/Container";
 import Icon from "@/components/ui/Icon";
 import SectionIntro from "@/components/ui/SectionIntro";
-import AnimatedGif from "@/components/ui/AnimatedGif";
+import LoopVideo from "@/components/ui/LoopVideo";
 import { isFilled, known, site } from "@/config/site";
 import { processPage } from "@/content/pages";
 import {
@@ -181,13 +181,14 @@ export default function ProcessPage() {
         </Container>
       </section>
 
-      {/* Build-test-deploy GIF: illustrates the weekly cycle */}
+      {/* Build-test-deploy animation: illustrates the weekly cycle */}
       <section aria-hidden="true" className="border-b border-line py-14 md:py-16">
         <Container>
-          <AnimatedGif
-            src="/animations/03-build-test-deploy.gif"
-            width={960}
-            height={540}
+          <LoopVideo
+            src="/animations/03-build-test-deploy.mp4"
+            poster="/animations/03-build-test-deploy.webp"
+            width={800}
+            height={450}
             caption="Build, test, and deploy: every week, on a staging link you can open."
             className="mx-auto max-w-[720px]"
           />

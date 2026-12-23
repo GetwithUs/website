@@ -1,4 +1,4 @@
-import type { Request } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./support/test";
 
 test.describe("home", () => {
@@ -310,6 +310,36 @@ test.describe("service pages", () => {
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       expect(await page.content(), path).not.toContain("[OWNER:");
     }
+  });
+});
+
+test.describe("looping illustrations", () => {
+  const clip = (page: Page) => page.locator("figure:has(img[src$='03-build-test-deploy.webp'])");
+
+  test("show the poster, then play the video once on screen", async ({ page }) => {
+    await page.goto("/process");
+    await expect(clip(page).locator("img")).toBeAttached();
+    await expect(clip(page).locator("video")).toHaveCount(0);
+    await clip(page).scrollIntoViewIfNeeded();
+    const video = clip(page).locator("video");
+    await expect(video).toHaveAttribute("src", "/animations/03-build-test-deploy.mp4");
+    await expect
+      .poll(() => video.evaluate((el: HTMLVideoElement) => !el.paused && el.muted))
+      .toBe(true);
+  });
+
+  test("keep the poster under reduced motion and never load the video", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const videos: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith(".mp4")) videos.push(request.url());
+    });
+    await page.goto("/process");
+    await clip(page).scrollIntoViewIfNeeded();
+    await expect(clip(page).locator("img")).toBeVisible();
+    await page.waitForTimeout(1000);
+    await expect(clip(page).locator("video")).toHaveCount(0);
+    expect(videos).toEqual([]);
   });
 });
 
