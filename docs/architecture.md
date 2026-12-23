@@ -78,6 +78,14 @@ Headers are static and set in `next.config.ts` ([decisions/0002-security-headers
 
 `getClientIp` takes the first address in `x-forwarded-for`, which Vercel sets. Behind another proxy, confirm it overwrites that header rather than appending to a value the client sent.
 
+## Error tracking
+
+`src/instrumentation.ts` exports Next's `onRequestError` hook, which runs for every error the server catches in a page render, a route handler, a server action, or the proxy. `src/server/request-errors.ts` turns each one into one structured log line (`"message":"Server request failed"`, level `error`) with the method, the path without its query string, the route file (`routePath`), the route type, the error name, its digest, and the first 200 characters of its message, with email addresses masked. It never records headers, cookies, the query string, or the body. In Vercel's runtime logs, filter on that message or on level Error. Errors that `withHandler` catches in an API route, and failures a service returns as a `Result` (such as `EMAIL_ERROR`), are logged where they happen (with the request ID) and do not reach this hook, so they are in the logs but send no alert.
+
+Alerts are optional: set `ERROR_ALERT_WEBHOOK_URL` (Production only, or Production and Preview, since the alert names the host and environment) to a Slack incoming webhook, or to a Discord channel webhook with `/slack` added to the end of its URL. Each alert is a short `{ "text": ... }` message with the same fields as the log line, plus the deployment host, the environment, and the short commit SHA. It is throttled to one per route every 5 minutes per server instance; errors held back in that window are counted in the next alert. The post has a 3 second timeout and never throws: a webhook that is down only adds a warning line (`Error alert not delivered`) to the log. Text taken from the request is escaped so it cannot mention `@everyone` or `<!channel>`.
+
+Vercel keeps runtime logs only for a short time. For longer retention, add a log drain in Vercel (Project, Settings, Log Drains) to any provider that accepts them; the JSON lines need no parsing rules.
+
 ## Decisions and their reasons
 
 Each has a short record in [decisions/](decisions/).

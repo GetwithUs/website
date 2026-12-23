@@ -70,7 +70,7 @@ Running a production build locally (`pnpm build`, then `pnpm start`) behaves dif
 
 ## Environment
 
-Every variable is validated at build and at startup by `src/config/env.ts`; the app refuses to start with a clear message when one is missing or malformed. Nothing else reads `process.env`. `.env.example` documents each one.
+Every variable is validated at build and at startup by `src/config/env.ts`; the app refuses to start with a clear message when one is missing or malformed. A Vercel production build (`VERCEL_ENV=production`) also refuses settings that would fail silently: `EMAIL_TRANSPORT=console`, or only one of the two Turnstile keys. Nothing else reads `process.env`. `.env.example` documents each one.
 
 | Variable                                                                                            | Required              | Purpose                                                                               |
 | --------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------- |
@@ -79,15 +79,16 @@ Every variable is validated at build and at startup by `src/config/env.ts`; the 
 | `ADMIN_EMAILS`                                                                                      | yes                   | Comma-separated allowlist for `/admin`                                                |
 | `VERIFICATION_PEPPER`                                                                               | yes                   | Secret for code hashes and form tokens, 32 characters or more                         |
 | `CRON_SECRET`                                                                                       | yes                   | Bearer token for `/api/v1/cron/cleanup`, 16 characters or more                        |
-| `EMAIL_TRANSPORT`                                                                                   | no (`resend`)         | `resend` sends; `console` prints to the server log                                    |
+| `EMAIL_TRANSPORT`                                                                                   | no (`resend`)         | `resend` or `smtp` sends; `console` only logs (refused in Vercel production)          |
 | `RESEND_API_KEY`                                                                                    | with `resend`         | Resend API key                                                                        |
 | `EMAIL_FROM`                                                                                        | yes                   | Sender, on a domain verified in Resend                                                |
 | `EMAIL_REPLY_TO`                                                                                    | no                    | Reply-to for client emails                                                            |
 | `TEAM_NOTIFY_EMAILS`                                                                                | yes                   | Comma-separated addresses that get new-lead emails                                    |
 | `LEADS_API_KEY`                                                                                     | no                    | Enables `/api/v1/integrations/leads`, 32 characters or more                           |
 | `SLACK_WEBHOOK_URL`                                                                                 | no                    | Turns on Slack notifications                                                          |
+| `ERROR_ALERT_WEBHOOK_URL`                                                                           | no                    | Slack or Discord webhook for server error alerts (docs/architecture.md)               |
 | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_NOTIFY_TO`, `WHATSAPP_TEMPLATE_NAME` | no, all four together | Turn on WhatsApp notifications ([docs/notifications.md](docs/notifications.md))       |
-| `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                                            | no, both together     | Turn on Cloudflare Turnstile on the forms                                             |
+| `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                                            | no, both together     | Turn on Cloudflare Turnstile on the forms; one alone fails a production build         |
 | `NEXT_PUBLIC_SITE_URL`                                                                              | yes                   | Public URL, no trailing slash. Metadata, sitemap, emails, and the Origin check use it |
 | `NEXT_PUBLIC_SITE_NAME`                                                                             | no (`GetwithUs`)      | Brand name in titles and emails                                                       |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_REGION`                                             | no (`us`)             | Turn on PostHog analytics and the cookie banner (see docs/launch-checklist.md)        |
