@@ -1,12 +1,13 @@
 import Image from "next/image";
 import ReactMarkdown, { type Components } from "react-markdown";
 import Prose from "@/components/ui/Prose";
-import { isBlogBlobUrl } from "@/features/blog/blob";
+import { isSiteBlobUrl } from "@/config/blob";
 
 /**
  * Sanitized Markdown: react-markdown does not render raw HTML, and its default
- * URL transform blocks javascript:/data: links. Images are limited to the same
- * Vercel Blob host as admin uploads.
+ * URL transform blocks javascript:/data: links. Images are limited to this site's
+ * own Blob store and upload folders (src/config/blob.ts): blog posts and client case studies
+ * both use this component.
  */
 const components: Components = {
   a({ href, children, ...props }) {
@@ -22,7 +23,7 @@ const components: Components = {
     );
   },
   img({ src, alt }) {
-    if (typeof src !== "string" || !isBlogBlobUrl(src)) return null;
+    if (typeof src !== "string" || !isSiteBlobUrl(src)) return null;
     return (
       <Image
         src={src}

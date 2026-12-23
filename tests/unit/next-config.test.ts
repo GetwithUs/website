@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
+import { BLOB_STORE_HOST } from "@/config/blob";
 import { DEMOS_PATH } from "@/config/demos";
 // next.config.ts sits at the repository root, outside src/, so the @/ alias cannot reach it.
 // eslint-disable-next-line no-restricted-imports
@@ -152,5 +153,36 @@ describe("demo website rewrites", () => {
         value: "noindex, nofollow",
       });
     }
+  });
+});
+
+// Next's own matcher for images.remotePatterns (shared/lib/match-remote-pattern.js).
+const { hasRemoteMatch } = createRequire(import.meta.url)(
+  "next/dist/shared/lib/match-remote-pattern",
+) as { hasRemoteMatch: (domains: string[], patterns: unknown[], url: URL) => boolean };
+
+describe("remote images", () => {
+  const ours = (path: string) => new URL(`https://${BLOB_STORE_HOST}${path}`);
+
+  it("are optimized only from this site's Blob store and its upload folders", () => {
+    const patterns = nextConfig.images?.remotePatterns ?? [];
+    expect(hasRemoteMatch([], patterns, ours("/blog/a.png"))).toBe(true);
+    expect(hasRemoteMatch([], patterns, ours("/clients/sub/b.webp"))).toBe(true);
+    expect(hasRemoteMatch([], patterns, ours("/other/c.png"))).toBe(false);
+    expect(
+      hasRemoteMatch(
+        [],
+        patterns,
+        new URL("https://someoneelse.public.blob.vercel-storage.com/blog/a.png"),
+      ),
+    ).toBe(false);
+  });
+
+  it("are allowed by the Content-Security-Policy only from the same places", async () => {
+    const csp = (await siteHeaders())["Content-Security-Policy"];
+    const imgSrc = csp.split("; ").find((d) => d.startsWith("img-src "));
+    expect(imgSrc).toBe(
+      `img-src 'self' data: blob: https://${BLOB_STORE_HOST}/blog/ https://${BLOB_STORE_HOST}/clients/`,
+    );
   });
 });

@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { ANALYTICS_PATH, posthogHosts } from "./src/config/analytics";
+import { BLOB_FOLDERS, BLOB_STORE_HOST } from "./src/config/blob";
 import { DEFAULT_DEMOS_ORIGIN, DEMOS_PATH } from "./src/config/demos";
 import { env } from "./src/config/env";
 import { flags } from "./src/config/flags";
@@ -10,6 +11,8 @@ const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 const CANONICAL = new URL(siteContent.url);
 /** The demos app (see src/config/demos.ts, including the warning about this address). */
 const DEMOS_ORIGIN = env.DEMOS_ORIGIN ?? DEFAULT_DEMOS_ORIGIN;
+/** The upload folders of this site's own Blob store, the only remote images (src/config/blob.ts). */
+const BLOB_SOURCES = BLOB_FOLDERS.map((folder) => `https://${BLOB_STORE_HOST}/${folder}/`);
 
 /**
  * One static Content-Security-Policy for every route. A per-request nonce would
@@ -36,7 +39,7 @@ function contentSecurityPolicy(): string {
     "default-src 'self'",
     `script-src ${scriptSrc.join(" ")}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com",
+    `img-src 'self' data: blob: ${BLOB_SOURCES.join(" ")}`,
     "font-src 'self'",
     `connect-src ${connectSrc.join(" ")}`,
     "worker-src 'self' blob:",
@@ -64,12 +67,13 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   poweredByHeader: false,
   images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "*.public.blob.vercel-storage.com",
-      },
-    ],
+    // Only this site's Blob store and its upload folders, so the optimizer can't be used to
+    // fetch and resize images from anyone else's store on this site's image quota.
+    remotePatterns: BLOB_FOLDERS.map((folder) => ({
+      protocol: "https" as const,
+      hostname: BLOB_STORE_HOST,
+      pathname: `/${folder}/**`,
+    })),
   },
   // PostHog calls paths that end in "/" (such as /e/), which the automatic redirect that
   // removes trailing slashes would break. redirects() below keeps that redirect for every
