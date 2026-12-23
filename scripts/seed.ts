@@ -1,15 +1,14 @@
 // Development seed: one admin user from ADMIN_EMAILS and four clearly fake leads.
-// Refuses to run in production. Run with `pnpm db:seed` after `pnpm db:migrate`.
+// Refuses any database not on this machine (see seed-guard.ts). Run with `pnpm db:seed`
+// after `pnpm db:migrate`.
 import "./load-env";
 import { env } from "@/config/env";
 import type { LeadStatus, NewLead } from "@/features/leads/types";
 import { db } from "@/server/db/client";
 import { leadEvents, leads, users } from "@/server/db/schema";
+import { guardSeedTarget } from "./seed-guard";
 
-if (env.NODE_ENV === "production") {
-  console.error("Refusing to seed: NODE_ENV is production.");
-  process.exit(1);
-}
+guardSeedTarget();
 
 type Sample = NewLead & { status: LeadStatus; daysAgo: number };
 

@@ -65,7 +65,7 @@ Running a production build locally (`pnpm build`, then `pnpm start`) behaves dif
 | `pnpm db:generate`              | Generates a migration from `src/server/db/schema`                                                                                |
 | `pnpm db:migrate`               | Applies migrations to `DATABASE_URL`                                                                                             |
 | `pnpm db:studio`                | Drizzle Studio                                                                                                                   |
-| `pnpm db:seed`                  | Admin user from `ADMIN_EMAILS` and four fake leads. Refuses to run in production                                                 |
+| `pnpm db:seed`                  | Admin user from `ADMIN_EMAILS` and four fake leads. Refuses a non-localhost database unless `ALLOW_REMOTE_SEED=1`                |
 | `pnpm email:dev`                | Previews the email templates in a browser                                                                                        |
 
 ## Environment

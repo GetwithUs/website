@@ -1,16 +1,15 @@
 /**
  * Adds the starter blog posts as drafts. Publish each one from /admin/blog when it is ready:
  * publishing there refreshes the site, whereas this script writes straight to the database.
+ * Refuses any database that is not on this machine (see seed-guard.ts).
  */
 import "./load-env";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "../src/server/db/schema";
+import { guardSeedTarget } from "./seed-guard";
 
-if (process.env.NODE_ENV === "production") {
-  console.error("Refusing to seed: NODE_ENV is production.");
-  process.exit(1);
-}
+guardSeedTarget();
 
 const sql = postgres(process.env.DATABASE_URL!, { prepare: false });
 const db = drizzle(sql, { schema });
