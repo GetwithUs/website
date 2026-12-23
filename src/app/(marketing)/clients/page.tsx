@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import ClientsListView from "@/components/clients/ClientsListView";
 import ClientsScene3D from "@/components/three/ClientsScene3D";
-import Button from "@/components/ui/Button";
+import TrackedLink from "@/components/layout/TrackedLink";
+import Button, { buttonClasses } from "@/components/ui/Button";
 import Container from "@/components/ui/Container";
-import { site } from "@/config/site";
 import { listPublishedClients } from "@/features/clients/service";
 import { pageMetadata } from "@/lib/seo";
+import { whatsAppUrl } from "@/lib/whatsapp";
 
 export const metadata: Metadata = pageMetadata({
   title: "Clients",
@@ -16,6 +17,7 @@ export const metadata: Metadata = pageMetadata({
 
 export default async function ClientsPage() {
   const clients = await listPublishedClients(100);
+  const whatsApp = whatsAppUrl();
 
   const sceneCards = clients.map((c) => ({
     name: c.name,
@@ -71,12 +73,17 @@ export default async function ClientsPage() {
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
             <Button href="/start">Start your project &rarr;</Button>
-            <Button
-              href={`https://wa.me/?text=${encodeURIComponent(site.whatsAppMessage)}`}
-              variant="secondary"
-            >
-              Chat on WhatsApp
-            </Button>
+            {whatsApp ? (
+              <TrackedLink
+                kind="whatsapp"
+                href={whatsApp}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonClasses({ variant: "secondary" })}
+              >
+                Chat on WhatsApp
+              </TrackedLink>
+            ) : null}
           </div>
         </div>
       </Container>

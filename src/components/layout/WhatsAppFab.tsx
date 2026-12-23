@@ -3,6 +3,7 @@ import TrackedLink from "@/components/layout/TrackedLink";
 import Icon from "@/components/ui/Icon";
 import { known, site } from "@/config/site";
 import { cn } from "@/lib/cn";
+import { whatsAppUrl } from "@/lib/whatsapp";
 
 // Both colours carry white text at 4.5:1 or more: call blue 5.9:1, WhatsApp green 5:1.
 const BTN =
@@ -20,7 +21,7 @@ const WHATSAPP = "bg-[#15803d]";
 export default function WhatsAppFab({ preview = false }: { preview?: boolean }) {
   const phone = known(site.contact.phone);
   if (!phone && !preview) return null;
-  const digits = phone?.replace(/\D/g, "") ?? "";
+  const whatsApp = whatsAppUrl();
 
   if (preview) {
     return (
@@ -48,17 +49,19 @@ export default function WhatsAppFab({ preview = false }: { preview?: boolean }) 
         <Icon icon={Phone} size={24} />
         <span className="max-[600px]:sr-only">Call us</span>
       </TrackedLink>
-      <TrackedLink
-        kind="whatsapp"
-        href={`https://wa.me/${digits}?text=${encodeURIComponent(site.whatsAppMessage)}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Chat with us on WhatsApp"
-        className={cn(BTN, WHATSAPP)}
-      >
-        <Icon icon={MessageCircle} size={24} />
-        <span className="max-[600px]:sr-only">Chat with us</span>
-      </TrackedLink>
+      {whatsApp ? (
+        <TrackedLink
+          kind="whatsapp"
+          href={whatsApp}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Chat with us on WhatsApp"
+          className={cn(BTN, WHATSAPP)}
+        >
+          <Icon icon={MessageCircle} size={24} />
+          <span className="max-[600px]:sr-only">Chat with us</span>
+        </TrackedLink>
+      ) : null}
     </div>
   );
 }
