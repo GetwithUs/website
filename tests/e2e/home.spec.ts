@@ -237,6 +237,23 @@ test("tabbing into the sticky header keeps the reader's place on the page", asyn
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
+test("on a phone the Call and WhatsApp buttons make way while reading down", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/process");
+  const call = page.getByRole("link", { name: "Call us", exact: true });
+  const chat = page.getByRole("link", { name: "Chat with us on WhatsApp", exact: true });
+  await expect(call).toBeInViewport();
+  // Reading down: both slide off screen, so they cover no text or form controls.
+  for (let step = 0; step < 6; step++) await page.mouse.wheel(0, 250);
+  await expect(call).not.toBeInViewport();
+  await expect(chat).not.toBeInViewport();
+  // Any scroll back up brings them back.
+  await page.mouse.wheel(0, -150);
+  await expect(call).toBeInViewport();
+  await expect(chat).toHaveAttribute("href", /^https:\/\/wa\.me\/\d{10,}\?text=/);
+});
+
 test("the phone menu's Demos link opens the demo websites page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/process");
