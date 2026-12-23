@@ -1,6 +1,32 @@
+import type { BrowserContext } from "@playwright/test";
+import {
+  clientRow,
+  deleteClients,
+  deletePosts,
+  insertClient,
+  insertPost,
+  milestoneTitles,
+  postSlug,
+} from "./support/admin-content";
 import { createAdminSession, insertVerifiedLead, leadEvents } from "./support/db";
 import { baseUrl } from "./support/env";
 import { expect, test } from "./support/test";
+
+async function signIn(context: BrowserContext): Promise<void> {
+  const token = await createAdminSession();
+  await context.addCookies([{ name: "authjs.session-token", value: token, url: baseUrl }]);
+}
+
+/**
+ * Chromium logs every 4xx answer to fetch as a console error. A spec that expects one (a 409 for a
+ * taken slug, a 400 for a rejected timeline) drops exactly those lines; anything else still fails.
+ */
+function allowFailedResponses(problems: string[], status: number): void {
+  const expected = `the server responded with a status of ${status}`;
+  for (let i = problems.length - 1; i >= 0; i--) {
+    if (problems[i]!.includes(expected)) problems.splice(i, 1);
+  }
+}
 
 test.describe("admin", () => {
   test("an unauthenticated visit redirects to sign-in with the destination kept", async ({
@@ -55,5 +81,169 @@ test.describe("admin", () => {
           data: { from: "new", to: "contacted" },
         },
       ]);
+  });
+
+  test.describe("clients and blog editors", () => {
+    const created = { clients: [] as string[], posts: [] as string[] };
+
+    test.afterEach(async () => {
+      await deleteClients(created.clients.splice(0));
+      await deletePosts(created.posts.splice(0));
+    });
+
+    test("a milestone without a title blocks the save with an error on its row", async ({
+      page,
+      context,
+    }) => {
+      const stamp = Date.now();
+      const id = await insertClient(`E2E Timeline ${stamp}`, `e2e-timeline-${stamp}`);
+      created.clients.push(id);
+      await signIn(context);
+
+      await page.goto(`/admin/clients/${id}/edit`);
+      await page.getByRole("button", { name: "+ Add milestone" }).click();
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      const title = page.getByLabel("Milestone 1 title");
+      await expect(page.getByText("Give this milestone a title, or remove it.")).toBeVisible();
+      await expect(title).toBeFocused();
+      await expect(title).toHaveAttribute("aria-invalid", "true");
+      await expect(page).toHaveURL(new RegExp(`/admin/clients/${id}/edit$`));
+      expect(await milestoneTitles(id)).toEqual([]);
+
+      await title.fill("Discovery");
+      await expect(page.getByText("Give this milestone a title, or remove it.")).toBeHidden();
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await expect(page.getByText("Client updated")).toBeVisible();
+      await expect(page).toHaveURL(/\/admin\/clients$/);
+      expect(await milestoneTitles(id)).toEqual(["Discovery"]);
+    });
+
+    test("a timeline the server rejects is reported, and the save never says updated", async ({
+      page,
+      context,
+      consoleProblems,
+    }) => {
+      const stamp = Date.now();
+      const id = await insertClient(`E2E Rejected ${stamp}`, `e2e-rejected-${stamp}`);
+      created.clients.push(id);
+      await signIn(context);
+      // The form never sends a blank title, so send one for it: the real server rejects the list.
+      await page.route(`**/api/v1/clients/${id}/milestones`, (route) =>
+        route.continue({
+          postData: JSON.stringify([{ title: " ", description: "", sortOrder: 0 }]),
+        }),
+      );
+
+      await page.goto(`/admin/clients/${id}/edit`);
+      await page.getByRole("button", { name: "+ Add milestone" }).click();
+      await page.getByLabel("Milestone 1 title").fill("Discovery");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await expect(
+        page.getByText("The client details were saved, but the project timeline was not."),
+      ).toBeVisible();
+      await expect(page.getByText(/^Check this milestone:/)).toBeVisible();
+      await expect(page.getByText("Client updated")).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`/admin/clients/${id}/edit$`));
+      expect(await milestoneTitles(id)).toEqual([]);
+      allowFailedResponses(consoleProblems, 400);
+    });
+
+    test("a client slug another client has is a field error, and nothing is renamed", async ({
+      page,
+      context,
+      consoleProblems,
+    }) => {
+      const stamp = Date.now();
+      const taken = `e2e-taken-${stamp}`;
+      created.clients.push(await insertClient(`E2E Taken ${stamp}`, taken));
+      const id = await insertClient(`E2E Rename ${stamp}`, `e2e-rename-${stamp}`);
+      created.clients.push(id);
+      await signIn(context);
+
+      await page.goto(`/admin/clients/${id}/edit`);
+      const slug = page.getByLabel("Slug");
+      await slug.fill(taken);
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await expect(
+        page.getByText("Another client already uses this slug. Choose a different one."),
+      ).toBeVisible();
+      await expect(slug).toBeFocused();
+      await expect(slug).toHaveAttribute("aria-invalid", "true");
+      await expect(page.getByText("Client updated")).toHaveCount(0);
+      expect((await clientRow(id)).slug).toBe(`e2e-rename-${stamp}`);
+      allowFailedResponses(consoleProblems, 409);
+    });
+
+    test("a blog slug another post has is a field error instead of a silent -2", async ({
+      page,
+      context,
+      consoleProblems,
+    }) => {
+      const stamp = Date.now();
+      const taken = `e2e-taken-post-${stamp}`;
+      created.posts.push(await insertPost(`E2E Taken post ${stamp}`, taken));
+      const id = await insertPost(`E2E Renamed post ${stamp}`, `e2e-renamed-post-${stamp}`);
+      created.posts.push(id);
+      await signIn(context);
+
+      await page.goto(`/admin/blog/${id}/edit`);
+      const slug = page.getByLabel("Slug");
+      // Typed key by key: the field must keep each hyphen as it is typed.
+      await slug.clear();
+      await slug.pressSequentially(taken);
+      await expect(slug).toHaveValue(taken);
+      await page.getByRole("button", { name: "Save post" }).click();
+
+      await expect(
+        page.getByText("Another post already uses this slug. Choose a different one."),
+      ).toBeVisible();
+      await expect(slug).toBeFocused();
+      await expect(page).toHaveURL(new RegExp(`/admin/blog/${id}/edit$`));
+      expect(await postSlug(id)).toBe(`e2e-renamed-post-${stamp}`);
+      allowFailedResponses(consoleProblems, 409);
+    });
+
+    test("move up and down swap neighbours, even while every client has order 0", async ({
+      page,
+      context,
+    }) => {
+      const stamp = Date.now();
+      const tag = `E2E Order ${stamp}`;
+      for (const letter of ["A", "B", "C"]) {
+        created.clients.push(
+          await insertClient(`${tag} ${letter}`, `e2e-order-${stamp}-${letter.toLowerCase()}`),
+        );
+      }
+      await signIn(context);
+
+      await page.goto(`/admin/clients?q=${encodeURIComponent(tag)}`);
+      const names = page.locator("tbody tr td:nth-child(2)");
+      await expect(names).toHaveText([`${tag} A`, `${tag} B`, `${tag} C`]);
+
+      await page.getByRole("button", { name: `Move ${tag} C up`, exact: true }).click();
+      await expect(names).toHaveText([`${tag} A`, `${tag} C`, `${tag} B`]);
+      await page.getByRole("button", { name: `Move ${tag} C up`, exact: true }).click();
+      await expect(names).toHaveText([`${tag} C`, `${tag} A`, `${tag} B`]);
+      await page.getByRole("button", { name: `Move ${tag} A down`, exact: true }).click();
+      await expect(names).toHaveText([`${tag} C`, `${tag} B`, `${tag} A`]);
+
+      // The order is stored, so a reload (and the public list, which uses the same order) agrees.
+      await page.reload();
+      await expect(names).toHaveText([`${tag} C`, `${tag} B`, `${tag} A`]);
+    });
+
+    test("an edit page for a malformed id is a 404, not a server error", async ({
+      page,
+      context,
+    }) => {
+      await signIn(context);
+      for (const path of ["/admin/clients/not-a-uuid/edit", "/admin/blog/not-a-uuid/edit"]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+      }
+    });
   });
 });

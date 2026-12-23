@@ -9,7 +9,7 @@ import { adminEmail, databaseUrl } from "./env";
 
 let client: postgres.Sql | undefined;
 
-function sql(): postgres.Sql {
+export function sql(): postgres.Sql {
   client ??= postgres(databaseUrl, { max: 2, prepare: false, onnotice: () => undefined });
   return client;
 }
