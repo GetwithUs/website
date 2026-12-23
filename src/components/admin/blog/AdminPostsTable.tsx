@@ -4,6 +4,8 @@ import { ExternalLink, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { errorSummary } from "@/components/admin/form-errors";
+import { apiRequest } from "@/lib/api-client";
 import { formatDate } from "@/lib/dates";
 import type { BlogPostView } from "@/features/blog/types";
 
@@ -26,15 +28,13 @@ export default function AdminPostsTable({
     if (!confirm("Delete this post permanently?")) return;
     setDeleting(id);
     setError("");
-    try {
-      const response = await fetch(`/api/v1/blog/${id}`, { method: "DELETE" });
-      if (!response.ok) throw new Error("Delete failed");
-      router.refresh();
-    } catch {
-      setError("Could not delete that post.");
-    } finally {
-      setDeleting(null);
+    const result = await apiRequest(`/api/v1/blog/${id}`, { method: "DELETE" });
+    setDeleting(null);
+    if (!result.ok) {
+      setError(`Could not delete that post. ${errorSummary(result.error)}`);
+      return;
     }
+    router.refresh();
   }
 
   return (

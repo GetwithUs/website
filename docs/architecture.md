@@ -49,6 +49,7 @@ Route handlers in `src/app/api/v1` stay thin: origin check, rate limit, parse, c
 - Auth.js with the Resend provider sends magic links through the app's own email client, so the console transport works in development. The `signIn` callback rejects any address not in `ADMIN_EMAILS`, so no user row is ever created for it. Sessions live in the database for 7 days.
 - `src/proxy.ts` (the Next.js 16 replacement for middleware) is an optimistic check: no session cookie under `/admin` means a redirect to `/admin/login?next=...`. It also removes this site's cookies from every other path it runs for (analytics and the demo websites, in any letter case on Vercel, where the matcher ignores case) before they are forwarded; see `docs/decisions/0002-security-headers.md`.
 - The real check is `requireAdmin()`, which reads the session from the database and re-checks the allowlist. It runs in the admin layout, at the top of every admin page (layouts and pages render in parallel, so a layout check alone would not stop a page from reading data), and in every admin server action. It is memoized per request with React `cache`.
+- The blog and clients editors write through route handlers under `/api/v1/blog` and `/api/v1/clients` (see [api.md](api.md)). Each is wrapped in `withHandler` and starts with `adminWriteError` (`src/features/admin/api.ts`): the `Origin` check, then `getAdmin()`. Ids are checked as UUIDs first, so a malformed one is a 404 rather than a database error, and every error leaves through `fail()`.
 
 ## 3D: CSS on the home page, WebGL models on inner pages
 

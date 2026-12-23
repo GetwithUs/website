@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { leadFiltersSchema, loginSchema, statusChangeSchema } from "@/features/admin/schema";
+import {
+  clientReorderSchema,
+  leadFiltersSchema,
+  loginSchema,
+  statusChangeSchema,
+} from "@/features/admin/schema";
 
 const leadId = "11111111-1111-4111-8111-111111111111";
 
@@ -53,5 +58,22 @@ describe("loginSchema", () => {
 
   it("rejects an invalid email", () => {
     expect(loginSchema.safeParse({ email: "admin" }).success).toBe(false);
+  });
+});
+
+describe("clientReorderSchema", () => {
+  const otherId = "22222222-2222-4222-8222-222222222222";
+
+  it("takes a client and the neighbour to swap with", () => {
+    expect(clientReorderSchema.parse({ id: leadId, swapWith: otherId })).toEqual({
+      id: leadId,
+      swapWith: otherId,
+    });
+  });
+
+  it("rejects malformed ids and a client swapped with itself", () => {
+    expect(clientReorderSchema.safeParse({ id: leadId }).success).toBe(false);
+    expect(clientReorderSchema.safeParse({ id: "1", swapWith: otherId }).success).toBe(false);
+    expect(clientReorderSchema.safeParse({ id: leadId, swapWith: leadId }).success).toBe(false);
   });
 });

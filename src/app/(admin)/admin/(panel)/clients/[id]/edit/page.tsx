@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ClientForm from "@/components/admin/clients/ClientForm";
+import { isRecordId } from "@/features/admin/api";
 import { requireAdmin } from "@/features/admin/auth";
 import { getClientById } from "@/features/clients/service";
 
@@ -13,6 +14,8 @@ export default async function EditClientPage({
 }) {
   await requireAdmin();
   const { id } = await params;
+  // A malformed id is a missing client, not a database error.
+  if (!isRecordId(id)) notFound();
   const client = await getClientById(id);
   if (!client) notFound();
 

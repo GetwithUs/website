@@ -4,8 +4,11 @@ import Link from "next/link";
 import AdminClientsTable from "@/components/admin/clients/AdminClientsTable";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
+import ErrorState from "@/components/ui/ErrorState";
 import { listClientsAdmin } from "@/features/clients/service";
 import { requireAdmin } from "@/features/admin/auth";
+import { newRequestId } from "@/lib/ids";
+import { logger } from "@/lib/logger";
 
 export const instant = false;
 export const metadata: Metadata = { title: "Clients" };
@@ -22,13 +25,15 @@ export default async function AdminClientsPage({
   const requested = typeof sp.page === "string" ? Number(sp.page) : 1;
   const page = Number.isFinite(requested) ? Math.max(1, Math.floor(requested)) : 1;
 
-  let result: { clients: Awaited<ReturnType<typeof listClientsAdmin>>["clients"]; total: number; pageCount: number };
+  // A failed read must not look like an empty list: "No clients yet" would invite re-adding them.
+  let result: Awaited<ReturnType<typeof listClientsAdmin>> | null = null;
+  let reference: string | undefined;
   try {
     result = await listClientsAdmin({ q, status, page });
-  } catch {
-    result = { clients: [], total: 0, pageCount: 1 };
+  } catch (error) {
+    reference = newRequestId();
+    logger.error("Admin clients list failed", { requestId: reference, error });
   }
-  const { clients, total, pageCount } = result;
 
   return (
     <div className="grid gap-8">
@@ -39,15 +44,25 @@ export default async function AdminClientsPage({
         </Button>
       </div>
 
-      {clients.length ? (
+      {!result ? (
+        <ErrorState title="Could not load clients" reference={reference}>
+          The database did not answer, so the list cannot be shown. Reload the page in a moment.
+        </ErrorState>
+      ) : result.clients.length ? (
         <AdminClientsTable
-          clients={clients}
-          total={total}
+          clients={result.clients}
+          total={result.total}
           page={page}
-          pageCount={pageCount}
+          pageCount={result.pageCount}
           q={q}
           status={status}
         />
+      ) : q || status ? (
+        <EmptyState icon={Users} title="No clients match these filters">
+          <Link href="/admin/clients" className="text-accent underline underline-offset-2">
+            Show all clients
+          </Link>
+        </EmptyState>
       ) : (
         <EmptyState icon={Users} title="No clients yet">
           <Link href="/admin/clients/new" className="text-accent underline underline-offset-2">

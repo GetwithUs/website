@@ -8,10 +8,27 @@ import Field from "@/components/ui/Field";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Textarea from "@/components/ui/Textarea";
+import { errorSummary, fieldErrorsOf } from "@/components/admin/form-errors";
 import { slugify } from "@/features/blog/slug";
 import type { BlogPostView } from "@/features/blog/types";
+import { apiRequest } from "@/lib/api-client";
 
 type EditorProps = { post?: BlogPostView };
+
+/**
+ * The slug as the admin types it: lowercase, spaces become hyphens, anything else is dropped.
+ * Unlike slugify it keeps a trailing hyphen, which is how "my-post" is typed; slugify tidies the
+ * result when the post is saved.
+ */
+function typedSlug(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9-]/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-/, "")
+    .slice(0, 80);
+}
 
 /** Plain form: Markdown textarea, no WYSIWYG, no live preview, no animation. */
 export default function PostEditor({ post }: EditorProps) {
@@ -32,10 +49,15 @@ export default function PostEditor({ post }: EditorProps) {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const [slugError, setSlugError] = useState("");
+  const slugRef = useRef<HTMLInputElement>(null);
 
   function updateTitle(value: string) {
     setTitle(value);
-    if (!slugTouched) setSlug(slugify(value));
+    if (!slugTouched) {
+      setSlug(slugify(value));
+      setSlugError("");
+    }
   }
 
   async function uploadCover(file: File) {
@@ -77,10 +99,11 @@ export default function PostEditor({ post }: EditorProps) {
     }
     setSaving(true);
     setError("");
+    setSlugError("");
 
     const body = {
       title: title.trim(),
-      slug: slug || undefined,
+      slug: slugify(slug) || undefined,
       excerpt: excerpt.trim(),
       author: author.trim() || "GetwithUs",
       contentMarkdown,
@@ -94,26 +117,26 @@ export default function PostEditor({ post }: EditorProps) {
       seoDescription: seoDescription.trim() || null,
     };
 
-    try {
-      const response = await fetch(post ? `/api/v1/blog/${post.id}` : "/api/v1/blog", {
-        method: post ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as
-          | { error?: string | unknown }
-          | null;
-        setError(typeof payload?.error === "string" ? payload.error : "Could not save post.");
-        return;
+    const result = await apiRequest(post ? `/api/v1/blog/${post.id}` : "/api/v1/blog", {
+      method: post ? "PATCH" : "POST",
+      body,
+    });
+    setSaving(false);
+    if (!result.ok) {
+      // A taken or malformed slug is shown under the slug field; anything else above the form.
+      const fieldErrors = fieldErrorsOf(result.error);
+      const slugProblem = fieldErrors.slug?.[0];
+      if (slugProblem) {
+        setSlugError(slugProblem);
+        slugRef.current?.focus();
       }
-      router.push("/admin/blog");
-      router.refresh();
-    } catch {
-      setError("Could not save post. Check the server connection.");
-    } finally {
-      setSaving(false);
+      if (!slugProblem || Object.keys(fieldErrors).length > 1) {
+        setError(`Could not save the post. ${errorSummary(result.error, ["slug"])}`);
+      }
+      return;
     }
+    router.push("/admin/blog");
+    router.refresh();
   }
 
   return (
@@ -132,14 +155,20 @@ export default function PostEditor({ post }: EditorProps) {
         </Field>
 
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Slug" hint="Generated from the title until you edit it.">
+          <Field
+            label="Slug"
+            hint="Generated from the title until you edit it."
+            error={slugError || undefined}
+          >
             {(control) => (
               <Input
                 {...control}
+                ref={slugRef}
                 value={slug}
                 onChange={(event) => {
                   setSlugTouched(true);
-                  setSlug(slugify(event.target.value));
+                  setSlug(typedSlug(event.target.value));
+                  setSlugError("");
                 }}
                 placeholder="url-friendly-slug"
               />

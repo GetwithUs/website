@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, not, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, ilike, not, or, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/server/db/client";
 import {
@@ -10,9 +10,16 @@ import {
   type NewClientMilestone,
 } from "@/server/db/schema/clients";
 import { slugify } from "@/features/blog/slug";
+import { swapAndRenumber } from "@/features/clients/order";
 
 export const CLIENTS_TAG = "clients";
 export { slugify };
+
+/**
+ * The one client order, for the public site and the admin list alike: display_order, then oldest
+ * first, then id so equal rows never swap places between queries.
+ */
+const CLIENT_ORDER = [asc(clients.displayOrder), asc(clients.createdAt), asc(clients.id)];
 
 // ---------------------------------------------------------------------------
 // Public cached reads - invalidated by CLIENTS_TAG
@@ -31,7 +38,7 @@ async function cachedPublished(limit: number): Promise<Client[]> {
       .select()
       .from(clients)
       .where(eq(clients.status, "published"))
-      .orderBy(asc(clients.displayOrder), asc(clients.createdAt))
+      .orderBy(...CLIENT_ORDER)
       .limit(limit);
     cacheLife("hours");
     return rows;
@@ -49,7 +56,7 @@ async function cachedFeatured(): Promise<Client[]> {
       .select()
       .from(clients)
       .where(and(eq(clients.status, "published"), eq(clients.isFeatured, true)))
-      .orderBy(asc(clients.displayOrder), asc(clients.createdAt));
+      .orderBy(...CLIENT_ORDER);
     cacheLife("hours");
     return rows;
   } catch {
@@ -94,7 +101,7 @@ async function cachedSlugs(): Promise<string[]> {
       .select({ slug: clients.slug })
       .from(clients)
       .where(eq(clients.status, "published"))
-      .orderBy(asc(clients.displayOrder));
+      .orderBy(...CLIENT_ORDER);
     cacheLife("hours");
     return rows.map((r) => r.slug);
   } catch {
@@ -112,7 +119,7 @@ async function cachedSitemapEntries(): Promise<{ slug: string; updatedAt: Date }
       .select({ slug: clients.slug, updatedAt: clients.updatedAt })
       .from(clients)
       .where(eq(clients.status, "published"))
-      .orderBy(asc(clients.displayOrder), asc(clients.createdAt));
+      .orderBy(...CLIENT_ORDER);
     cacheLife("hours");
     return rows;
   } catch {
@@ -222,7 +229,7 @@ export async function listClientsAdmin(opts: AdminListOptions = {}): Promise<{
       .select()
       .from(clients)
       .where(where)
-      .orderBy(asc(clients.displayOrder), desc(clients.createdAt))
+      .orderBy(...CLIENT_ORDER)
       .limit(pageSize)
       .offset((page - 1) * pageSize),
     db.select({ value: count() }).from(clients).where(where),
@@ -245,7 +252,8 @@ export async function getClientById(
   return { ...client, milestones };
 }
 
-async function isSlugTaken(slug: string, excludeId?: string): Promise<boolean> {
+/** Whether another client already has this slug. */
+export async function isSlugTaken(slug: string, excludeId?: string): Promise<boolean> {
   const rows = await db
     .select({ id: clients.id })
     .from(clients)
@@ -258,12 +266,15 @@ async function isSlugTaken(slug: string, excludeId?: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Keeps an auto-generated slug unique without throwing away the requested base. */
-export async function uniqueSlug(base: string, excludeId?: string): Promise<string> {
+/**
+ * A free slug from a base, suffixed -2, -3... when taken. Only for slugs the server generates (a
+ * create without one); a slug the admin chose is checked with isSlugTaken and never renamed.
+ */
+export async function uniqueSlug(base: string): Promise<string> {
   const root = slugify(base) || "client";
   let candidate = root;
   let suffix = 2;
-  while (await isSlugTaken(candidate, excludeId)) {
+  while (await isSlugTaken(candidate)) {
     candidate = `${root}-${suffix++}`;
   }
   return candidate;
@@ -281,6 +292,44 @@ export async function updateClient(id: string, data: Partial<NewClient>): Promis
     .where(eq(clients.id, id))
     .returning();
   return rows[0] ?? null;
+}
+
+type OrderedClient = Pick<Client, "id" | "slug" | "status">;
+
+/**
+ * Swaps two clients' places in CLIENT_ORDER (the admin's "move up" and "move down" pass the
+ * neighbour shown in the table) and renumbers every client (swapAndRenumber), in one transaction
+ * with the rows locked so two admins reordering at once cannot interleave. Returns the two
+ * clients, or null when either does not exist.
+ */
+export async function swapClientOrder(
+  id: string,
+  otherId: string,
+): Promise<[OrderedClient, OrderedClient] | null> {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        id: clients.id,
+        slug: clients.slug,
+        status: clients.status,
+        displayOrder: clients.displayOrder,
+      })
+      .from(clients)
+      .orderBy(...CLIENT_ORDER)
+      .for("update");
+    const writes = swapAndRenumber(rows, id, otherId);
+    const first = rows.find((row) => row.id === id);
+    const second = rows.find((row) => row.id === otherId);
+    if (!writes || !first || !second) return null;
+    for (const write of writes) {
+      await tx
+        .update(clients)
+        // Order is not an edit to the case study, so updated_at (the sitemap's lastModified) stays.
+        .set({ displayOrder: write.displayOrder, updatedAt: sql`${clients.updatedAt}` })
+        .where(eq(clients.id, write.id));
+    }
+    return [first, second];
+  });
 }
 
 export async function deleteClient(id: string): Promise<Client | null> {

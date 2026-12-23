@@ -1,0 +1,44 @@
+import { z } from "zod";
+import { getAdmin } from "@/features/admin/auth";
+import { AppError, forbidden, unauthorized } from "@/lib/errors";
+import { verifyOrigin } from "@/server/request";
+
+/*
+ * Shared checks for the admin content API (/api/v1/blog and /api/v1/clients). Every route there
+ * writes, so each one runs adminWriteError first, inside withHandler.
+ */
+
+/**
+ * The error to answer an admin write with, or null to go on. The change must come from this
+ * site's own pages (the same Origin check as the public forms) and from a signed-in team member.
+ */
+export async function adminWriteError(request: Request): Promise<AppError | null> {
+  if (!verifyOrigin(request)) return forbidden("Send changes from the admin pages.");
+  if (!(await getAdmin())) return unauthorized();
+  return null;
+}
+
+/** True for a well-formed record id. Anything else is answered 404 before it reaches Postgres. */
+export function isRecordId(id: string): boolean {
+  return z.uuid().safeParse(id).success;
+}
+
+/** 409 for a slug another post or client already has, shown under the form's slug field. */
+export function slugTaken(kind: "post" | "client"): AppError {
+  const message = `Another ${kind} already uses this slug. Choose a different one.`;
+  return new AppError("CONFLICT", message, { details: { fieldErrors: { slug: [message] } } });
+}
+
+/**
+ * True when a write failed on a unique constraint. On blog posts and clients the slug is the only
+ * one, so this is the slug race the explicit check cannot see (two saves at once). Drizzle wraps
+ * the driver's error, so the Postgres code is on a cause.
+ */
+export function isUniqueViolation(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    if ("code" in current && current.code === "23505") return true;
+    current = current.cause;
+  }
+  return false;
+}

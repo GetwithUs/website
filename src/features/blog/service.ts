@@ -219,7 +219,8 @@ export async function getPostById(id: string): Promise<BlogPost | null> {
   return rows[0] ?? null;
 }
 
-async function isSlugTaken(slug: string, excludeId?: string): Promise<boolean> {
+/** Whether another post already has this slug. */
+export async function isSlugTaken(slug: string, excludeId?: string): Promise<boolean> {
   const rows = await db
     .select({ id: blogPosts.id })
     .from(blogPosts)
@@ -232,12 +233,15 @@ async function isSlugTaken(slug: string, excludeId?: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Keeps an auto-generated slug unique without throwing away the requested base. */
-export async function uniqueSlug(base: string, excludeId?: string): Promise<string> {
+/**
+ * A free slug from a base, suffixed -2, -3... when taken. Only for slugs the server generates (a
+ * create without one); a slug the admin chose is checked with isSlugTaken and never renamed.
+ */
+export async function uniqueSlug(base: string): Promise<string> {
   const root = slugify(base) || "post";
   let candidate = root;
   let suffix = 2;
-  while (await isSlugTaken(candidate, excludeId)) {
+  while (await isSlugTaken(candidate)) {
     candidate = `${root}-${suffix++}`;
   }
   return candidate;

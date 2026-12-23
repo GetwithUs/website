@@ -1,10 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import {
+  errorSummary,
+  fieldErrorsOf,
+  milestoneErrorsFromServer,
+  milestoneTitleErrors,
+} from "@/components/admin/form-errors";
 import type { ClientView, ClientMilestoneView } from "@/features/clients/types";
+import { apiRequest } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 
 type MilestoneRow = {
@@ -13,7 +20,12 @@ type MilestoneRow = {
   description: string;
   milestoneDate: string;
   sortOrder: number;
+  /** Why this row cannot be saved, shown under its title. */
+  error?: string;
 };
+
+/** The most milestones a client can have (milestonesReplaceSchema). */
+const MILESTONE_LIMIT = 20;
 
 type ClientFormProps = {
   client?: ClientView & { milestones?: ClientMilestoneView[] };
@@ -99,6 +111,12 @@ const fieldClasses = "grid gap-1";
 export default function ClientForm({ client, milestones: initialMilestones }: ClientFormProps) {
   const router = useRouter();
   const isEdit = !!client;
+  const formId = useId();
+  const slugRef = useRef<HTMLInputElement>(null);
+  // The client's id once it exists. A create whose timeline then fails keeps it, so saving again
+  // updates that client instead of creating a second one.
+  const [savedId, setSavedId] = useState(client?.id);
+  const [slugError, setSlugError] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [logoUrl, setLogoUrl] = useState(client?.logoUrl ?? "");
@@ -170,8 +188,25 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
     setMilestones(milestones.filter((_, j) => j !== i));
   }
 
-  function updateMilestone(i: number, field: keyof MilestoneRow, value: string | number) {
-    setMilestones(milestones.map((m, j) => (j === i ? { ...m, [field]: value } : m)));
+  function updateMilestone(
+    i: number,
+    field: "title" | "description" | "milestoneDate",
+    value: string,
+  ) {
+    setMilestones(
+      milestones.map((m, j) =>
+        j === i ? { ...m, [field]: value, error: field === "title" ? undefined : m.error } : m,
+      ),
+    );
+  }
+
+  const milestoneTitleId = (i: number) => `${formId}-milestone-${i}-title`;
+
+  /** Puts each row's error on it and moves focus to the first row that has one. */
+  function showMilestoneErrors(errors: (string | undefined)[]) {
+    setMilestones((rows) => rows.map((m, i) => ({ ...m, error: errors[i] })));
+    const first = errors.findIndex(Boolean);
+    if (first !== -1) document.getElementById(milestoneTitleId(first))?.focus();
   }
 
   function moveMilestone(i: number, dir: "up" | "down") {
@@ -185,7 +220,13 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const titleErrors = milestoneTitleErrors(milestones);
+    if (titleErrors.some(Boolean)) {
+      showMilestoneErrors(titleErrors);
+      return;
+    }
     setSaving(true);
+    setSlugError("");
     const payload = {
       name,
       slug: slug || undefined,
@@ -209,45 +250,50 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
     };
 
     try {
-      let clientId: string;
-      if (isEdit) {
-        const res = await fetch(`/api/v1/clients/${client.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = (await res.json()) as { client?: ClientView; error?: unknown };
-        if (!res.ok) throw new Error("Save failed");
-        clientId = data.client?.id ?? client.id;
-      } else {
-        const res = await fetch("/api/v1/clients", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = (await res.json()) as { client?: ClientView; error?: unknown };
-        if (!res.ok) throw new Error("Create failed");
-        clientId = data.client!.id;
+      const saved = await apiRequest<{ client: { id: string } }>(
+        savedId ? `/api/v1/clients/${savedId}` : "/api/v1/clients",
+        { method: savedId ? "PUT" : "POST", body: payload },
+      );
+      if (!saved.ok) {
+        // A taken or malformed slug is shown under the slug field; anything else in a toast.
+        const fieldErrors = fieldErrorsOf(saved.error);
+        const slugProblem = fieldErrors.slug?.[0];
+        if (slugProblem) {
+          setSlugError(slugProblem);
+          slugRef.current?.focus();
+        }
+        if (!slugProblem || Object.keys(fieldErrors).length > 1) {
+          toast.error(`Could not save the client. ${errorSummary(saved.error, ["slug"])}`);
+        }
+        return;
       }
+      const clientId = saved.data.client.id;
+      setSavedId(clientId);
 
-      // Save milestones
-      await fetch(`/api/v1/clients/${clientId}/milestones`, {
+      // The timeline is a second request; the client is only "saved" once it succeeds too.
+      const timeline = await apiRequest(`/api/v1/clients/${clientId}/milestones`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          milestones.map((m, i) => ({
-            title: m.title,
-            description: m.description,
-            milestoneDate: m.milestoneDate ? new Date(m.milestoneDate).toISOString() : null,
-            sortOrder: i,
-          })),
-        ),
+        body: milestones.map((m, i) => ({
+          title: m.title,
+          description: m.description,
+          milestoneDate: m.milestoneDate ? new Date(m.milestoneDate).toISOString() : null,
+          sortOrder: i,
+        })),
       });
+      if (!timeline.ok) {
+        showMilestoneErrors(milestoneErrorsFromServer(timeline.error, milestones.length));
+        const savedPart = isEdit ? "The client details were saved" : "The client was created";
+        // Row problems are shown on their rows (keyed "0", "1"...), so the toast leaves them out.
+        const rowKeys = milestones.map((_, i) => String(i));
+        toast.error(
+          `${savedPart}, but the project timeline was not. ${errorSummary(timeline.error, rowKeys)}`,
+        );
+        return;
+      }
 
       toast.success(isEdit ? "Client updated" : "Client created");
       router.push("/admin/clients");
-    } catch {
-      toast.error("Could not save client");
+      router.refresh();
     } finally {
       setSaving(false);
     }
@@ -256,16 +302,15 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
   async function handleDelete() {
     if (!client || !confirm(`Delete "${client.name}"? This cannot be undone.`)) return;
     setDeleting(true);
-    try {
-      const res = await fetch(`/api/v1/clients/${client.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Delete failed");
-      toast.success("Client deleted");
-      router.push("/admin/clients");
-    } catch {
-      toast.error("Could not delete client");
-    } finally {
-      setDeleting(false);
+    const result = await apiRequest(`/api/v1/clients/${client.id}`, { method: "DELETE" });
+    setDeleting(false);
+    if (!result.ok) {
+      toast.error(`Could not delete the client. ${errorSummary(result.error)}`);
+      return;
     }
+    toast.success("Client deleted");
+    router.push("/admin/clients");
+    router.refresh();
   }
 
   return (
@@ -285,7 +330,10 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               onChange={(e) => {
                 const val = e.target.value;
                 setName(val);
-                if (!slugLocked) setSlug(slugify(val));
+                if (!slugLocked) {
+                  setSlug(slugify(val));
+                  setSlugError("");
+                }
               }}
               className={inputClasses}
               placeholder="Sharma Retail Group"
@@ -298,12 +346,16 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
             <div className="flex gap-2">
               <input
                 id="cf-slug"
+                ref={slugRef}
                 value={slug}
                 onChange={(e) => {
                   setSlug(e.target.value);
                   setSlugLocked(true);
+                  setSlugError("");
                 }}
-                className={cn(inputClasses, "flex-1")}
+                aria-invalid={slugError ? true : undefined}
+                aria-describedby={slugError ? "cf-slug-error" : undefined}
+                className={cn(inputClasses, "flex-1", slugError && "border-err")}
                 placeholder="sharma-retail-group"
               />
               {slugLocked && (
@@ -316,6 +368,11 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
                 </button>
               )}
             </div>
+            {slugError ? (
+              <p id="cf-slug-error" className="text-xs text-err">
+                {slugError}
+              </p>
+            ) : null}
           </div>
           <div className={fieldClasses}>
             <label htmlFor="cf-industry" className={labelClasses}>
@@ -567,7 +624,8 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
           <button
             type="button"
             onClick={addMilestone}
-            className="rounded-control border border-line bg-card px-3 py-1.5 text-sm font-medium text-body hover:bg-card-2"
+            disabled={milestones.length >= MILESTONE_LIMIT}
+            className="rounded-control border border-line bg-card px-3 py-1.5 text-sm font-medium text-body hover:bg-card-2 disabled:opacity-50"
           >
             + Add milestone
           </button>
@@ -606,13 +664,24 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                required
-                value={m.title}
-                onChange={(e) => updateMilestone(i, "title", e.target.value)}
-                className={inputClasses}
-                placeholder="Title (e.g. Discovery)"
-              />
+              <div className="grid gap-1">
+                <input
+                  id={milestoneTitleId(i)}
+                  value={m.title}
+                  maxLength={200}
+                  onChange={(e) => updateMilestone(i, "title", e.target.value)}
+                  aria-label={`Milestone ${i + 1} title`}
+                  aria-invalid={m.error ? true : undefined}
+                  aria-describedby={m.error ? `${milestoneTitleId(i)}-error` : undefined}
+                  className={cn(inputClasses, m.error && "border-err")}
+                  placeholder="Title (e.g. Discovery)"
+                />
+                {m.error ? (
+                  <p id={`${milestoneTitleId(i)}-error`} className="text-xs text-err">
+                    {m.error}
+                  </p>
+                ) : null}
+              </div>
               <input
                 type="date"
                 value={m.milestoneDate}
@@ -622,6 +691,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
             </div>
             <textarea
               value={m.description}
+              maxLength={5000}
               onChange={(e) => updateMilestone(i, "description", e.target.value)}
               rows={2}
               className={cn(inputClasses, "resize-none")}
@@ -682,7 +752,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
             disabled={saving}
             className="rounded-full border border-accent bg-accent px-6 py-2.5 text-sm font-semibold text-accent-ink shadow-[0_8px_20px_var(--glow)] hover:shadow-[0_12px_30px_var(--glow)] disabled:opacity-60"
           >
-            {saving ? "Saving…" : isEdit ? "Save changes" : "Create client"}
+            {saving ? "Saving…" : savedId ? "Save changes" : "Create client"}
           </button>
           <button
             type="button"

@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Star } from "lucide-react";
 import { toast } from "sonner";
+import { errorSummary } from "@/components/admin/form-errors";
 import type { ClientView } from "@/features/clients/types";
+import { apiRequest } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 
 type AdminClientsTableProps = {
@@ -29,6 +31,9 @@ export default function AdminClientsTable({
   const [search, setSearch] = useState(initialQ);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
+  // A move is disabled until the list shows its result, so the next move swaps the right rows.
+  const [reordering, setReordering] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
 
   function navigate(params: Record<string, string | undefined>) {
     const sp = new URLSearchParams();
@@ -46,70 +51,61 @@ export default function AdminClientsTable({
   async function handleToggleStatus(client: ClientView) {
     setToggling(client.id);
     const nextStatus = client.status === "published" ? "draft" : "published";
-    try {
-      const res = await fetch(`/api/v1/clients/${client.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      if (!res.ok) throw new Error("Failed");
-      toast.success(`${client.name} ${nextStatus === "published" ? "published" : "set to draft"}`);
-      router.refresh();
-    } catch {
-      toast.error("Could not update status");
-    } finally {
-      setToggling(null);
+    const result = await apiRequest(`/api/v1/clients/${client.id}`, {
+      method: "PUT",
+      body: { status: nextStatus },
+    });
+    setToggling(null);
+    if (!result.ok) {
+      toast.error(`Could not update status. ${errorSummary(result.error)}`);
+      return;
     }
+    toast.success(`${client.name} ${nextStatus === "published" ? "published" : "set to draft"}`);
+    router.refresh();
   }
 
   async function handleToggleFeatured(client: ClientView) {
     setToggling(client.id);
-    try {
-      const res = await fetch(`/api/v1/clients/${client.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isFeatured: !client.isFeatured }),
-      });
-      if (!res.ok) throw new Error("Failed");
-      toast.success(`${client.name} ${!client.isFeatured ? "featured" : "unfeatured"}`);
-      router.refresh();
-    } catch {
-      toast.error("Could not update featured status");
-    } finally {
-      setToggling(null);
+    const result = await apiRequest(`/api/v1/clients/${client.id}`, {
+      method: "PUT",
+      body: { isFeatured: !client.isFeatured },
+    });
+    setToggling(null);
+    if (!result.ok) {
+      toast.error(`Could not update featured status. ${errorSummary(result.error)}`);
+      return;
     }
+    toast.success(`${client.name} ${!client.isFeatured ? "featured" : "unfeatured"}`);
+    router.refresh();
   }
 
-  async function handleReorder(client: ClientView, direction: "up" | "down") {
-    const newOrder = direction === "up"
-      ? Math.max(0, client.displayOrder - 1)
-      : client.displayOrder + 1;
-    try {
-      const res = await fetch(`/api/v1/clients/${client.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayOrder: newOrder }),
-      });
-      if (!res.ok) throw new Error("Failed");
-      router.refresh();
-    } catch {
-      toast.error("Could not reorder");
+  /** Swaps the client with the row shown above or below it; the public site uses the same order. */
+  async function handleReorder(client: ClientView, neighbour: ClientView | undefined) {
+    if (!neighbour) return;
+    setReordering(true);
+    const result = await apiRequest("/api/v1/clients/reorder", {
+      method: "POST",
+      body: { id: client.id, swapWith: neighbour.id },
+    });
+    setReordering(false);
+    if (!result.ok) {
+      toast.error(`Could not reorder. ${errorSummary(result.error)}`);
+      return;
     }
+    startRefresh(() => router.refresh());
   }
 
   async function handleDelete(client: ClientView) {
     if (!confirm(`Delete "${client.name}"? This cannot be undone.`)) return;
     setDeleting(client.id);
-    try {
-      const res = await fetch(`/api/v1/clients/${client.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed");
-      toast.success(`${client.name} deleted`);
-      router.refresh();
-    } catch {
-      toast.error("Could not delete client");
-    } finally {
-      setDeleting(null);
+    const result = await apiRequest(`/api/v1/clients/${client.id}`, { method: "DELETE" });
+    setDeleting(null);
+    if (!result.ok) {
+      toast.error(`Could not delete client. ${errorSummary(result.error)}`);
+      return;
     }
+    toast.success(`${client.name} deleted`);
+    router.refresh();
   }
 
   return (
@@ -177,19 +173,19 @@ export default function AdminClientsTable({
                     <div className="flex flex-col gap-0.5">
                       <button
                         type="button"
-                        onClick={() => handleReorder(client, "up")}
-                        disabled={i === 0}
+                        onClick={() => handleReorder(client, clients[i - 1])}
+                        disabled={i === 0 || reordering || refreshing}
                         className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30"
-                        aria-label="Move up"
+                        aria-label={`Move ${client.name} up`}
                       >
                         ▲
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleReorder(client, "down")}
-                        disabled={i === clients.length - 1}
+                        onClick={() => handleReorder(client, clients[i + 1])}
+                        disabled={i === clients.length - 1 || reordering || refreshing}
                         className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30"
-                        aria-label="Move down"
+                        aria-label={`Move ${client.name} down`}
                       >
                         ▼
                       </button>

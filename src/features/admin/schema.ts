@@ -31,3 +31,11 @@ export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address.")),
   next: z.string().optional(),
 });
+
+/** "Move up" or "move down" in the clients table: swap a client with the neighbour shown next to it. */
+export const clientReorderSchema = z
+  .object({ id: z.uuid(), swapWith: z.uuid() })
+  .refine((body) => body.id !== body.swapWith, {
+    message: "Choose two different clients.",
+    path: ["swapWith"],
+  });
