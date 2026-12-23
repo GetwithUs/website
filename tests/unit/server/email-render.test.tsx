@@ -23,12 +23,11 @@ describe("renderEmail", () => {
   });
 
   it.each([
-    ["LeadReceived", LeadReceived],
-    ["LeadConfirmed", LeadConfirmed],
-    ["MagicLink", MagicLink],
-  ] as const)("renders %s from its preview props", async (_name, Template) => {
-    const props = (Template as unknown as { PreviewProps: Record<string, unknown> }).PreviewProps;
-    const { html, text } = await renderEmail(<Template {...(props as never)} />);
+    ["LeadReceived", <LeadReceived key="r" {...LeadReceived.PreviewProps} />],
+    ["LeadConfirmed", <LeadConfirmed key="c" {...LeadConfirmed.PreviewProps} />],
+    ["MagicLink", <MagicLink key="m" {...MagicLink.PreviewProps} />],
+  ] as const)("renders %s from its preview props", async (_name, element) => {
+    const { html, text } = await renderEmail(element);
     expect(html).toMatch(/^<!DOCTYPE html/i);
     expect(text.trim().length).toBeGreaterThan(20);
     expect(text).not.toMatch(/<[a-z]/i);
