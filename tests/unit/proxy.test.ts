@@ -88,13 +88,19 @@ describe("proxy", () => {
 
   it("keeps cookies only for the admin area spelled exactly as its routes are", () => {
     const cookie = "__Secure-authjs.session-token=secret";
-    const admin = proxy(new NextRequest("https://getwithus.in/admin/leads", { headers: { cookie } }));
+    const admin = proxy(
+      new NextRequest("https://getwithus.in/admin/leads", { headers: { cookie } }),
+    );
     // No override list: every original header, the session cookie included, goes through.
     expect(admin.headers.get("x-middleware-override-headers")).toBeNull();
 
     // Another spelling is no admin page (the routes are lowercase), so it gets no cookies either.
-    const shouting = proxy(new NextRequest("https://getwithus.in/ADMIN/leads", { headers: { cookie } }));
-    expect(shouting.headers.get("x-middleware-override-headers")?.split(",")).not.toContain("cookie");
+    const shouting = proxy(
+      new NextRequest("https://getwithus.in/ADMIN/leads", { headers: { cookie } }),
+    );
+    expect(shouting.headers.get("x-middleware-override-headers")?.split(",")).not.toContain(
+      "cookie",
+    );
     expect(shouting.headers.get("location")).toBeNull();
   });
 
