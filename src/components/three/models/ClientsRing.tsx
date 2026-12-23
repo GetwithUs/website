@@ -25,6 +25,7 @@ import {
 } from "three";
 
 import { onFrame } from "@/components/motion/frame";
+import { clientInitials } from "@/features/clients/initials";
 
 const FRAME_MS = 1000 / 30;
 
@@ -70,6 +71,37 @@ function Particles({ count }: { count: number }) {
   return <points geometry={geo} material={mat} />;
 }
 
+// --- Initials for a card without a logo ---
+const TEXTURE_SIZE = 256;
+
+/**
+ * The client's initials in the display font on a transparent square, drawn on the logo
+ * plane when a client has no logo (or it fails to load), so no card is a bare square.
+ */
+async function initialsTexture(name: string): Promise<CanvasTexture | null> {
+  const canvas = document.createElement("canvas");
+  canvas.width = TEXTURE_SIZE;
+  canvas.height = TEXTURE_SIZE;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const family =
+    getComputedStyle(document.documentElement).getPropertyValue("--font-display").trim() ||
+    "sans-serif";
+  const font = `800 ${Math.round(TEXTURE_SIZE * 0.42)}px ${family}`;
+  // The heading font is usually loaded already; wait for it so the first frame is not a fallback.
+  await document.fonts.load(font).catch(() => undefined);
+  ctx.font = font;
+  ctx.fillStyle = "#e6fbfd";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(clientInitials(name), TEXTURE_SIZE / 2, TEXTURE_SIZE * 0.53, TEXTURE_SIZE * 0.9);
+  const texture = new CanvasTexture(canvas);
+  texture.generateMipmaps = true;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  return texture;
+}
+
 // --- Individual logo card ---
 function LogoCard({
   client,
@@ -90,10 +122,20 @@ function LogoCard({
   const targetZ = useRef(position.z);
   const [texture, setTexture] = useState<CanvasTexture | null>(null);
 
-  // Load logo texture
+  // The logo, or the client's initials when there is no logo or it fails to load.
   useEffect(() => {
-    if (!client.logoUrl) return;
-    let croppedTex: CanvasTexture | null = null;
+    let cancelled = false;
+    const show = (next: CanvasTexture | null) => {
+      if (cancelled) next?.dispose();
+      else if (next) setTexture(next);
+    };
+    const showInitials = () => void initialsTexture(client.name).then(show);
+    if (!client.logoUrl) {
+      showInitials();
+      return () => {
+        cancelled = true;
+      };
+    }
     const loader = new TextureLoader();
     loader.load(
       client.logoUrl,
@@ -108,21 +150,19 @@ function LogoCard({
         const ctx = cv.getContext("2d");
         if (ctx) {
           ctx.drawImage(tex.image as HTMLImageElement, 0, 0, size, size);
-          croppedTex = new CanvasTexture(cv);
+          const croppedTex = new CanvasTexture(cv);
           croppedTex.generateMipmaps = true;
-          setTexture(croppedTex);
+          show(croppedTex);
         }
         tex.dispose();
       },
       undefined,
-      () => {
-        setTexture(null);
-      },
+      showInitials,
     );
     return () => {
-      croppedTex?.dispose();
+      cancelled = true;
     };
-  }, [client.logoUrl]);
+  }, [client.logoUrl, client.name]);
 
   useEffect(() => () => texture?.dispose(), [texture]);
 
@@ -205,7 +245,11 @@ function ClientRing({
   const elapsed = useRef(0);
   const tiltRef = useRef({ x: 0, y: 0 });
 
-  const radius = size === "large" ? 3.2 : 2.4;
+  // The ring turns about its centre, so its long axis points every way in turn: on a narrow
+  // (phone) canvas it shrinks to fit the shorter side instead of turning cards off screen.
+  const viewport = useThree((state) => state.viewport);
+  const fit = Math.min(viewport.width, viewport.height) / 2 - 0.6;
+  const radius = Math.max(1.2, Math.min(size === "large" ? 3.2 : 2.4, fit));
   const count = Math.min(clients.length, 12);
 
   const positions = useMemo(() => {
