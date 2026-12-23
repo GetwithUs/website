@@ -222,6 +222,21 @@ test("closing the phone menu keeps the reader's place on the page", async ({ pag
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
+test("tabbing into the sticky header keeps the reader's place on the page", async ({ page }) => {
+  // Reduced motion: no splash over the page while the keys are pressed.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/process");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(500);
+  // The skip link, then the logo, Services and Process, all inside the header (and inside
+  // html's scroll-padding-top): focusing them must not scroll the page to "reveal" them.
+  for (let press = 0; press < 4; press++) await page.keyboard.press("Tab");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Process" })).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
 test("the phone menu's Demos link opens the demo websites page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/process");
