@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type * as EnvModule from "@/config/env";
 
 const put = vi.hoisted(() => vi.fn());
 const getAdmin = vi.hoisted(() => vi.fn());
@@ -9,7 +10,7 @@ const blobToken = vi.hoisted(() => ({
 vi.mock("@vercel/blob", () => ({ put }));
 vi.mock("@/features/admin/auth", () => ({ getAdmin }));
 vi.mock("@/config/env", async (importOriginal) => {
-  const { env } = await importOriginal<typeof import("@/config/env")>();
+  const { env } = await importOriginal<typeof EnvModule>();
   return {
     env: new Proxy(env, {
       get: (target, key) =>

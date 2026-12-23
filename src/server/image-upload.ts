@@ -71,7 +71,7 @@ export async function uploadImage(request: Request, folder: BlobFolder): Promise
   if (!type) return error("Only JPEG, PNG and WebP images are allowed", 415);
 
   try {
-    const blob = await put(`${folder}/${crypto.randomUUID()}.${type.ext}`, bytes, {
+    const blob = await put(`${folder}/${crypto.randomUUID()}.${type.ext}`, file, {
       access: "public",
       contentType: type.contentType,
     });
