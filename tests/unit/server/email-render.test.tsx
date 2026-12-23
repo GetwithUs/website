@@ -6,7 +6,7 @@ import MagicLink from "@/server/email/templates/MagicLink";
 import VerificationCode from "@/server/email/templates/VerificationCode";
 
 // Every email goes out as HTML plus a plain-text copy made by html-to-text (through
-// @react-email/render). Its parser stack is pinned by an override in pnpm-workspace.yaml, so
+// @react-email/render). Its parser stack is raised by an override in pnpm-workspace.yaml, so
 // these check that both copies still come out right for each template.
 describe("renderEmail", () => {
   it("renders the verification code in both the HTML and the plain text", async () => {
