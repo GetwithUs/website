@@ -1,14 +1,14 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   errorSummary,
-  fieldErrorsOf,
   milestoneErrorsFromServer,
   milestoneTitleErrors,
+  splitFieldErrors,
 } from "@/components/admin/form-errors";
 import type { ClientView, ClientMilestoneView } from "@/features/clients/types";
 import { apiRequest } from "@/lib/api-client";
@@ -27,6 +27,45 @@ type MilestoneRow = {
 /** The most milestones a client can have (milestonesReplaceSchema). */
 const MILESTONE_LIMIT = 20;
 
+/**
+ * The control for each field the API can reject, in form order, so a save error is shown under
+ * its field and focus goes to the first one. Errors for fields not listed (or not on screen) go
+ * in the toast instead.
+ */
+const FIELD_IDS: Record<string, string> = {
+  name: "cf-name",
+  slug: "cf-slug",
+  industry: "cf-industry",
+  tagline: "cf-tagline",
+  logoUrl: "cf-logo",
+  coverImageUrl: "cf-cover",
+  projectBrief: "cf-brief",
+  servicesDelivered: "cf-services",
+  techStack: "cf-tech",
+  resultHighlights: "cf-highlights",
+  linkType: "cf-link-type",
+  projectUrl: "cf-project-url",
+  startDate: "cf-start",
+  endDate: "cf-end",
+  testimonialText: "cf-testi-text",
+  testimonialAuthor: "cf-testi-author",
+  displayOrder: "cf-order",
+};
+
+/** A field's error message, under the field; its id is the control's id plus "-error". */
+function FieldError({ controlId, message }: { controlId: string; message?: string }) {
+  return message ? (
+    <p id={`${controlId}-error`} className="text-xs text-err">
+      {message}
+    </p>
+  ) : null;
+}
+
+/** aria-invalid and aria-describedby for a control whose field has an error. */
+function invalidProps(controlId: string, message?: string) {
+  return message ? { "aria-invalid": true as const, "aria-describedby": `${controlId}-error` } : {};
+}
+
 type ClientFormProps = {
   client?: ClientView & { milestones?: ClientMilestoneView[] };
   milestones?: ClientMilestoneView[];
@@ -44,15 +83,19 @@ function slugify(str: string): string {
 }
 
 function TagInput({
+  id,
   label,
   values,
   onChange,
   placeholder,
+  error,
 }: {
+  id: string;
   label: string;
   values: string[];
   onChange: (v: string[]) => void;
   placeholder?: string;
+  error?: string;
 }) {
   const [input, setInput] = useState("");
 
@@ -65,9 +108,16 @@ function TagInput({
   }
 
   return (
-    <div>
-      <label className="mb-1 block text-sm font-semibold text-ink">{label}</label>
-      <div className="flex flex-wrap gap-2 rounded-control border border-line bg-card p-2">
+    <div className="grid gap-1">
+      <label htmlFor={id} className="mb-1 block text-sm font-semibold text-ink">
+        {label}
+      </label>
+      <div
+        className={cn(
+          "flex flex-wrap gap-2 rounded-control border border-line bg-card p-2",
+          error && "border-err",
+        )}
+      >
         {values.map((v, i) => (
           <span
             key={i}
@@ -85,8 +135,10 @@ function TagInput({
           </span>
         ))}
         <input
+          id={id}
           type="text"
           value={input}
+          {...invalidProps(id, error)}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === ",") {
@@ -99,12 +151,13 @@ function TagInput({
           className="min-w-24 flex-1 bg-transparent text-sm text-ink placeholder:text-muted focus:outline-none"
         />
       </div>
+      <FieldError controlId={id} message={error} />
     </div>
   );
 }
 
 const inputClasses =
-  "w-full rounded-control border border-line bg-card px-3 py-2 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent";
+  "w-full rounded-control border border-line bg-card px-3 py-2 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent aria-invalid:border-err";
 const labelClasses = "mb-1 block text-sm font-semibold text-ink";
 const fieldClasses = "grid gap-1";
 
@@ -112,11 +165,11 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
   const router = useRouter();
   const isEdit = !!client;
   const formId = useId();
-  const slugRef = useRef<HTMLInputElement>(null);
   // The client's id once it exists. A create whose timeline then fails keeps it, so saving again
   // updates that client instead of creating a second one.
   const [savedId, setSavedId] = useState(client?.id);
-  const [slugError, setSlugError] = useState("");
+  // The API's rejections by field (see FIELD_IDS), shown under each field until it is edited.
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [logoUrl, setLogoUrl] = useState(client?.logoUrl ?? "");
@@ -209,6 +262,22 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
     if (first !== -1) document.getElementById(milestoneTitleId(first))?.focus();
   }
 
+  function clearFieldError(field: string) {
+    setFieldErrors((errors) => {
+      if (!(field in errors)) return errors;
+      const rest = { ...errors };
+      delete rest[field];
+      return rest;
+    });
+  }
+
+  /** Editing a field clears its error: the form's change events carry the control's id. */
+  function handleFormChange(e: React.FormEvent<HTMLFormElement>) {
+    const id = (e.target as HTMLElement).id;
+    const field = Object.keys(FIELD_IDS).find((key) => FIELD_IDS[key] === id);
+    if (field) clearFieldError(field);
+  }
+
   function moveMilestone(i: number, dir: "up" | "down") {
     if (dir === "up" && i === 0) return;
     if (dir === "down" && i === milestones.length - 1) return;
@@ -226,7 +295,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
       return;
     }
     setSaving(true);
-    setSlugError("");
+    setFieldErrors({});
     const payload = {
       name,
       slug: slug || undefined,
@@ -255,15 +324,18 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
         { method: savedId ? "PUT" : "POST", body: payload },
       );
       if (!saved.ok) {
-        // A taken or malformed slug is shown under the slug field; anything else in a toast.
-        const fieldErrors = fieldErrorsOf(saved.error);
-        const slugProblem = fieldErrors.slug?.[0];
-        if (slugProblem) {
-          setSlugError(slugProblem);
-          slugRef.current?.focus();
-        }
-        if (!slugProblem || Object.keys(fieldErrors).length > 1) {
-          toast.error(`Could not save the client. ${errorSummary(saved.error, ["slug"])}`);
+        // Field problems (a taken slug, a pasted image link...) go under their fields, with focus
+        // on the first; anything else goes in a toast.
+        const { inline, elsewhere } = splitFieldErrors(saved.error, (field) =>
+          Boolean(FIELD_IDS[field] && document.getElementById(FIELD_IDS[field])),
+        );
+        setFieldErrors(inline);
+        const first = Object.keys(FIELD_IDS).find((field) => field in inline);
+        if (first) document.getElementById(FIELD_IDS[first]!)?.focus();
+        if (!first || elsewhere.length) {
+          toast.error(
+            `Could not save the client. ${errorSummary(saved.error, Object.keys(inline))}`,
+          );
         }
         return;
       }
@@ -314,7 +386,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
   }
 
   return (
-    <form onSubmit={handleSubmit} className="grid gap-8">
+    <form onSubmit={handleSubmit} onChange={handleFormChange} className="grid gap-8">
       {/* Basic info */}
       <section className="grid gap-4 rounded-card border border-line bg-card p-6">
         <h2 className="type-h4 text-ink">Basic information</h2>
@@ -332,12 +404,14 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
                 setName(val);
                 if (!slugLocked) {
                   setSlug(slugify(val));
-                  setSlugError("");
+                  clearFieldError("slug");
                 }
               }}
+              {...invalidProps("cf-name", fieldErrors.name)}
               className={inputClasses}
               placeholder="Sharma Retail Group"
             />
+            <FieldError controlId="cf-name" message={fieldErrors.name} />
           </div>
           <div className={fieldClasses}>
             <label htmlFor="cf-slug" className={labelClasses}>
@@ -346,16 +420,13 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
             <div className="flex gap-2">
               <input
                 id="cf-slug"
-                ref={slugRef}
                 value={slug}
                 onChange={(e) => {
                   setSlug(e.target.value);
                   setSlugLocked(true);
-                  setSlugError("");
                 }}
-                aria-invalid={slugError ? true : undefined}
-                aria-describedby={slugError ? "cf-slug-error" : undefined}
-                className={cn(inputClasses, "flex-1", slugError && "border-err")}
+                {...invalidProps("cf-slug", fieldErrors.slug)}
+                className={cn(inputClasses, "flex-1")}
                 placeholder="sharma-retail-group"
               />
               {slugLocked && (
@@ -368,11 +439,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
                 </button>
               )}
             </div>
-            {slugError ? (
-              <p id="cf-slug-error" className="text-xs text-err">
-                {slugError}
-              </p>
-            ) : null}
+            <FieldError controlId="cf-slug" message={fieldErrors.slug} />
           </div>
           <div className={fieldClasses}>
             <label htmlFor="cf-industry" className={labelClasses}>
@@ -383,9 +450,11 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               required
               value={industry}
               onChange={(e) => setIndustry(e.target.value)}
+              {...invalidProps("cf-industry", fieldErrors.industry)}
               className={inputClasses}
               placeholder="Retail & E-commerce"
             />
+            <FieldError controlId="cf-industry" message={fieldErrors.industry} />
           </div>
           <div className={fieldClasses}>
             <label htmlFor="cf-tagline" className={labelClasses}>
@@ -396,9 +465,11 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               required
               value={tagline}
               onChange={(e) => setTagline(e.target.value)}
+              {...invalidProps("cf-tagline", fieldErrors.tagline)}
               className={inputClasses}
               placeholder="Short, punchy one-liner about the client"
             />
+            <FieldError controlId="cf-tagline" message={fieldErrors.tagline} />
           </div>
         </div>
       </section>
@@ -409,7 +480,9 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
         <div className="grid gap-4 sm:grid-cols-2">
           {/* Logo */}
           <div className={fieldClasses}>
-            <label className={labelClasses}>Logo</label>
+            <label htmlFor="cf-logo" className={labelClasses}>
+              Logo
+            </label>
             {logoUrl && (
               <div className="relative mb-2 h-16 w-32 rounded border border-line p-1">
                 <Image
@@ -429,22 +502,31 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
                 const f = e.target.files?.[0];
                 if (f) uploadImage(f, setLogoUrl, setUploadingLogo);
               }}
+              id="cf-logo"
+              {...invalidProps("cf-logo", fieldErrors.logoUrl)}
               className="text-sm text-body"
             />
+            <FieldError controlId="cf-logo" message={fieldErrors.logoUrl} />
             {uploadingLogo && <p className="text-xs text-muted">Uploading…</p>}
+            {/* The address only ever comes from an upload: there is no field to paste a link into. */}
             {logoUrl && (
-              <input
-                type="text"
-                value={logoUrl}
-                onChange={(e) => setLogoUrl(e.target.value)}
-                className={cn(inputClasses, "mt-1 text-xs")}
-                placeholder="Blob URL"
-              />
+              <button
+                type="button"
+                onClick={() => {
+                  setLogoUrl("");
+                  clearFieldError("logoUrl");
+                }}
+                className="mt-1 justify-self-start rounded-control border border-line bg-card px-2.5 py-1 text-xs font-medium text-body hover:text-err"
+              >
+                Remove logo
+              </button>
             )}
           </div>
           {/* Cover */}
           <div className={fieldClasses}>
-            <label className={labelClasses}>Cover image</label>
+            <label htmlFor="cf-cover" className={labelClasses}>
+              Cover image
+            </label>
             {coverUrl && (
               <div className="relative mb-2 h-20 w-full overflow-hidden rounded border border-line">
                 <Image
@@ -464,17 +546,23 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
                 const f = e.target.files?.[0];
                 if (f) uploadImage(f, setCoverUrl, setUploadingCover);
               }}
+              id="cf-cover"
+              {...invalidProps("cf-cover", fieldErrors.coverImageUrl)}
               className="text-sm text-body"
             />
+            <FieldError controlId="cf-cover" message={fieldErrors.coverImageUrl} />
             {uploadingCover && <p className="text-xs text-muted">Uploading…</p>}
             {coverUrl && (
-              <input
-                type="text"
-                value={coverUrl}
-                onChange={(e) => setCoverUrl(e.target.value)}
-                className={cn(inputClasses, "mt-1 text-xs")}
-                placeholder="Blob URL"
-              />
+              <button
+                type="button"
+                onClick={() => {
+                  setCoverUrl("");
+                  clearFieldError("coverImageUrl");
+                }}
+                className="mt-1 justify-self-start rounded-control border border-line bg-card px-2.5 py-1 text-xs font-medium text-body hover:text-err"
+              >
+                Remove cover image
+              </button>
             )}
           </div>
         </div>
@@ -487,30 +575,40 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
           Plain Markdown. Use ## headings, bullet lists, and bold text.
         </p>
         <textarea
+          id="cf-brief"
+          aria-label="Project brief"
           value={projectBrief}
           onChange={(e) => setProjectBrief(e.target.value)}
           rows={12}
+          {...invalidProps("cf-brief", fieldErrors.projectBrief)}
           className={cn(inputClasses, "resize-y font-mono text-xs")}
           placeholder="## The challenge&#10;&#10;## What we built&#10;&#10;## The result"
         />
+        <FieldError controlId="cf-brief" message={fieldErrors.projectBrief} />
       </section>
 
       {/* Services, tech, highlights */}
       <section className="grid gap-4 rounded-card border border-line bg-card p-6">
         <h2 className="type-h4 text-ink">Deliverables & results</h2>
         <TagInput
+          id="cf-services"
+          error={fieldErrors.servicesDelivered}
           label="Services delivered"
           values={services}
           onChange={setServices}
           placeholder="Web Development, WhatsApp Bot…"
         />
         <TagInput
+          id="cf-tech"
+          error={fieldErrors.techStack}
           label="Tech stack"
           values={techStack}
           onChange={setTechStack}
           placeholder="Next.js, PostgreSQL…"
         />
         <TagInput
+          id="cf-highlights"
+          error={fieldErrors.resultHighlights}
           label="Result highlights"
           values={highlights}
           onChange={setHighlights}
@@ -530,6 +628,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               id="cf-link-type"
               value={linkType}
               onChange={(e) => setLinkType(e.target.value as typeof linkType)}
+              {...invalidProps("cf-link-type", fieldErrors.linkType)}
               className={inputClasses}
             >
               <option value="none">None</option>
@@ -537,6 +636,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               <option value="android">Android (Google Play)</option>
               <option value="ios">iOS (App Store)</option>
             </select>
+            <FieldError controlId="cf-link-type" message={fieldErrors.linkType} />
           </div>
           {linkType !== "none" && (
             <div className={fieldClasses}>
@@ -548,9 +648,11 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
                 type="url"
                 value={projectUrl}
                 onChange={(e) => setProjectUrl(e.target.value)}
+                {...invalidProps("cf-project-url", fieldErrors.projectUrl)}
                 className={inputClasses}
                 placeholder="https://…"
               />
+              <FieldError controlId="cf-project-url" message={fieldErrors.projectUrl} />
             </div>
           )}
         </div>
@@ -569,8 +671,10 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
+              {...invalidProps("cf-start", fieldErrors.startDate)}
               className={inputClasses}
             />
+            <FieldError controlId="cf-start" message={fieldErrors.startDate} />
           </div>
           <div className={fieldClasses}>
             <label htmlFor="cf-end" className={labelClasses}>
@@ -581,8 +685,10 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
+              {...invalidProps("cf-end", fieldErrors.endDate)}
               className={inputClasses}
             />
+            <FieldError controlId="cf-end" message={fieldErrors.endDate} />
           </div>
         </div>
       </section>
@@ -599,9 +705,11 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
             value={testimonialText}
             onChange={(e) => setTestimonialText(e.target.value)}
             rows={3}
+            {...invalidProps("cf-testi-text", fieldErrors.testimonialText)}
             className={cn(inputClasses, "resize-y")}
             placeholder="What the client said…"
           />
+          <FieldError controlId="cf-testi-text" message={fieldErrors.testimonialText} />
         </div>
         <div className={fieldClasses}>
           <label htmlFor="cf-testi-author" className={labelClasses}>
@@ -611,9 +719,11 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
             id="cf-testi-author"
             value={testimonialAuthor}
             onChange={(e) => setTestimonialAuthor(e.target.value)}
+            {...invalidProps("cf-testi-author", fieldErrors.testimonialAuthor)}
             className={inputClasses}
             placeholder="Name, Title, Company"
           />
+          <FieldError controlId="cf-testi-author" message={fieldErrors.testimonialAuthor} />
         </div>
       </section>
 
@@ -673,7 +783,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
                   aria-label={`Milestone ${i + 1} title`}
                   aria-invalid={m.error ? true : undefined}
                   aria-describedby={m.error ? `${milestoneTitleId(i)}-error` : undefined}
-                  className={cn(inputClasses, m.error && "border-err")}
+                  className={inputClasses}
                   placeholder="Title (e.g. Discovery)"
                 />
                 {m.error ? (
@@ -728,7 +838,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
             />
             <span className="font-medium text-ink">Featured</span>
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="cf-order" className="text-sm font-medium text-ink">
               Display order
             </label>
@@ -738,8 +848,10 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               min={0}
               value={displayOrder}
               onChange={(e) => setDisplayOrder(Number(e.target.value))}
-              className="w-20 rounded-control border border-line bg-card px-2 py-1.5 text-sm text-ink"
+              {...invalidProps("cf-order", fieldErrors.displayOrder)}
+              className="w-20 rounded-control border border-line bg-card px-2 py-1.5 text-sm text-ink aria-invalid:border-err"
             />
+            <FieldError controlId="cf-order" message={fieldErrors.displayOrder} />
           </div>
         </div>
       </section>

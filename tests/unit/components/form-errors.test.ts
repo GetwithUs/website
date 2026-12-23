@@ -5,6 +5,7 @@ import {
   MILESTONE_TITLE_MISSING,
   milestoneErrorsFromServer,
   milestoneTitleErrors,
+  splitFieldErrors,
 } from "@/components/admin/form-errors";
 import type { ClientError } from "@/lib/api-client";
 
@@ -74,5 +75,35 @@ describe("fieldErrorsOf", () => {
   it("reads details.fieldErrors, or nothing", () => {
     expect(fieldErrorsOf(validation).slug).toEqual(["Use lowercase letters"]);
     expect(fieldErrorsOf({ code: "CONFLICT", message: "x" })).toEqual({});
+  });
+});
+
+describe("splitFieldErrors", () => {
+  it("puts each field the form shows under that field, and lists the rest", () => {
+    const error: ClientError = {
+      code: "VALIDATION_ERROR",
+      message: "Check the highlighted fields and try again.",
+      details: {
+        fieldErrors: {
+          logoUrl: ["Upload the image here instead of pasting a link.", "second message"],
+          coverImageUrl: ["Upload the image here instead of pasting a link."],
+          isFeatured: ["Invalid input"],
+        },
+      },
+    };
+    expect(splitFieldErrors(error, (field) => field !== "isFeatured")).toEqual({
+      inline: {
+        logoUrl: "Upload the image here instead of pasting a link.",
+        coverImageUrl: "Upload the image here instead of pasting a link.",
+      },
+      elsewhere: ["isFeatured"],
+    });
+  });
+
+  it("has nothing inline for an error without field problems", () => {
+    expect(splitFieldErrors({ code: "INTERNAL", message: "x" }, () => true)).toEqual({
+      inline: {},
+      elsewhere: [],
+    });
   });
 });

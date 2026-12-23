@@ -23,6 +23,23 @@ export function errorSummary(error: ClientError, omitFields: string[] = []): str
     : error.message;
 }
 
+/**
+ * Splits an error's field problems into those the form can show next to their field (the first
+ * message for each) and the names of the rest, which belong in errorSummary's line instead.
+ */
+export function splitFieldErrors(
+  error: ClientError,
+  hasField: (field: string) => boolean,
+): { inline: Record<string, string>; elsewhere: string[] } {
+  const inline: Record<string, string> = {};
+  const elsewhere: string[] = [];
+  for (const [field, messages] of Object.entries(fieldErrorsOf(error))) {
+    if (hasField(field) && messages[0]) inline[field] = messages[0];
+    else elsewhere.push(field);
+  }
+  return { inline, elsewhere };
+}
+
 export const MILESTONE_TITLE_MISSING = "Give this milestone a title, or remove it.";
 
 /**

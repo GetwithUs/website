@@ -18,15 +18,17 @@ async function signIn(context: BrowserContext): Promise<void> {
 }
 
 /**
- * Chromium logs every 4xx answer to fetch as a console error. A spec that expects one (a 409 for a
- * taken slug, a 400 for a rejected timeline) drops exactly those lines; anything else still fails.
+ * Drops the console lines a spec expects and nothing else. Chromium logs every 4xx answer to fetch
+ * as a console error ("the server responded with a status of 409"), and a stored image address it
+ * cannot load as another.
  */
-function allowFailedResponses(problems: string[], status: number): void {
-  const expected = `the server responded with a status of ${status}`;
+function allowConsoleErrors(problems: string[], expected: string): void {
   for (let i = problems.length - 1; i >= 0; i--) {
     if (problems[i]!.includes(expected)) problems.splice(i, 1);
   }
 }
+
+const failedWith = (status: number) => `the server responded with a status of ${status}`;
 
 test.describe("admin", () => {
   test("an unauthenticated visit redirects to sign-in with the destination kept", async ({
@@ -147,7 +149,7 @@ test.describe("admin", () => {
       await expect(page.getByText("Client updated")).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`/admin/clients/${id}/edit$`));
       expect(await milestoneTitles(id)).toEqual([]);
-      allowFailedResponses(consoleProblems, 400);
+      allowConsoleErrors(consoleProblems, failedWith(400));
     });
 
     test("a client slug another client has is a field error, and nothing is renamed", async ({
@@ -174,7 +176,40 @@ test.describe("admin", () => {
       await expect(slug).toHaveAttribute("aria-invalid", "true");
       await expect(page.getByText("Client updated")).toHaveCount(0);
       expect((await clientRow(id)).slug).toBe(`e2e-rename-${stamp}`);
-      allowFailedResponses(consoleProblems, 409);
+      allowConsoleErrors(consoleProblems, failedWith(409));
+    });
+
+    test("an image address the API refuses is shown under its field, and Remove clears it", async ({
+      page,
+      context,
+      consoleProblems,
+    }) => {
+      const stamp = Date.now();
+      // A logo address from before uploads were the only way in. The API refuses it whether or
+      // not logos are limited to this site's Blob store yet, so the form must say so on the field.
+      const badLogo = "ftp://example.com/logo.png";
+      const id = await insertClient(`E2E Logo ${stamp}`, `e2e-logo-${stamp}`, badLogo);
+      created.clients.push(id);
+      await signIn(context);
+
+      await page.goto(`/admin/clients/${id}/edit`);
+      // Nowhere to paste an image link: the address only comes from an upload.
+      await expect(page.getByPlaceholder("Blob URL")).toHaveCount(0);
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      const logo = page.getByLabel("Logo", { exact: true });
+      await expect(page.locator("#cf-logo-error")).toBeVisible();
+      await expect(logo).toHaveAttribute("aria-invalid", "true");
+      await expect(logo).toBeFocused();
+      await expect(page.getByText("Client updated")).toHaveCount(0);
+
+      await page.getByRole("button", { name: "Remove logo" }).click();
+      await expect(page.locator("#cf-logo-error")).toHaveCount(0);
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await expect(page.getByText("Client updated")).toBeVisible();
+      expect((await clientRow(id)).logo_url).toBeNull();
+      allowConsoleErrors(consoleProblems, failedWith(400));
+      allowConsoleErrors(consoleProblems, badLogo);
     });
 
     test("a blog slug another post has is a field error instead of a silent -2", async ({
@@ -203,7 +238,7 @@ test.describe("admin", () => {
       await expect(slug).toBeFocused();
       await expect(page).toHaveURL(new RegExp(`/admin/blog/${id}/edit$`));
       expect(await postSlug(id)).toBe(`e2e-renamed-post-${stamp}`);
-      allowFailedResponses(consoleProblems, 409);
+      allowConsoleErrors(consoleProblems, failedWith(409));
     });
 
     test("move up and down swap neighbours, even while every client has order 0", async ({

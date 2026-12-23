@@ -6,19 +6,23 @@ import { sql } from "./db";
  * each spec deletes what it created.
  */
 
-/** A draft client with the given name and slug. */
-export async function insertClient(name: string, slug: string): Promise<string> {
+/** A draft client with the given name and slug, and optionally a stored logo address. */
+export async function insertClient(
+  name: string,
+  slug: string,
+  logoUrl: string | null = null,
+): Promise<string> {
   const [row] = await sql()<{ id: string }[]>`
-    insert into clients (name, slug, industry, tagline)
-    values (${name}, ${slug}, 'Retail', 'A short line about the client.')
+    insert into clients (name, slug, industry, tagline, logo_url)
+    values (${name}, ${slug}, 'Retail', 'A short line about the client.', ${logoUrl})
     returning id
   `;
   return row.id;
 }
 
 export async function clientRow(id: string) {
-  const [row] = await sql()<{ slug: string; display_order: number }[]>`
-    select slug, display_order from clients where id = ${id}
+  const [row] = await sql()<{ slug: string; display_order: number; logo_url: string | null }[]>`
+    select slug, display_order, logo_url from clients where id = ${id}
   `;
   return row;
 }
