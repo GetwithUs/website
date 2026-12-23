@@ -1,0 +1,239 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { IntegrationLead, LeadSubmission } from "@/features/leads/schema";
+import type { Lead, LeadEvent } from "@/features/leads/types";
+import { emailError } from "@/lib/errors";
+
+const repository = vi.hoisted(() => ({
+  createLeadWithVerification: vi.fn(),
+  createVerifiedLead: vi.fn(),
+  findLeadById: vi.fn(),
+  listLeadEvents: vi.fn(),
+  recordLeadEvent: vi.fn(),
+}));
+const sendEmail = vi.hoisted(() => vi.fn());
+const notifyCodeEmailFailed = vi.hoisted(() => vi.fn());
+vi.mock("@/features/leads/repository", () => repository);
+vi.mock("@/server/email/client", () => ({ sendEmail }));
+vi.mock("@/features/notifications/dispatch", () => ({ notifyCodeEmailFailed }));
+vi.mock("@/features/notifications/repository", () => ({}));
+vi.mock("@/server/analytics", () => ({}));
+vi.mock("@/features/leads/bot-checks", () => ({
+  issueFormToken: () => "token",
+  verifyFormToken: () => ({ ok: true, data: null }),
+  verifyTurnstile: async () => ({ ok: true, data: { checked: false } }),
+}));
+vi.mock("@/server/rate-limit", () => ({
+  checkRateLimits: async () => ({ ok: true, data: null }),
+  rateLimit: async () => ({ ok: true, data: null }),
+}));
+vi.mock("@/lib/logger", () => ({
+  logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
+  maskEmail: (email: string) => email,
+}));
+
+const { alertCodeEmailFailed, createIntegrationLead, submitLead } =
+  await import("@/features/leads/service");
+
+const LEAD_ID = "11111111-1111-4111-8111-111111111111";
+const CODE_ID = "22222222-2222-4222-8222-222222222222";
+
+const lead: Lead = {
+  id: LEAD_ID,
+  source: "contact",
+  status: "pending_verification",
+  name: "Test Lead",
+  email: "test.lead@example.com",
+  emailVerifiedAt: null,
+  company: null,
+  phone: null,
+  services: ["web-development"],
+  message: "We need a new marketing site that our team can edit.",
+  budgetRange: null,
+  timeline: null,
+  existingUrl: null,
+  referral: null,
+  meta: {},
+  createdAt: new Date("2026-12-20T10:00:00Z"),
+  updatedAt: new Date("2026-12-20T10:00:00Z"),
+};
+
+const submission = {
+  source: "contact",
+  name: lead.name,
+  email: lead.email,
+  services: lead.services,
+  message: lead.message,
+  formToken: "token",
+} as LeadSubmission;
+
+const context = { ip: "127.0.0.1", ipHash: "hash", requestId: "req-1" };
+const now = new Date("2026-12-20T10:00:00Z");
+
+const event = (type: LeadEvent["type"]): LeadEvent => ({
+  id: crypto.randomUUID(),
+  leadId: LEAD_ID,
+  type,
+  actor: "system",
+  data: {},
+  createdAt: now,
+});
+
+beforeEach(() => {
+  repository.createLeadWithVerification.mockResolvedValue({
+    ok: true,
+    data: { lead, verificationId: CODE_ID },
+  });
+  repository.recordLeadEvent.mockResolvedValue({ ok: true, data: null });
+  repository.findLeadById.mockResolvedValue({ ok: true, data: lead });
+  notifyCodeEmailFailed.mockResolvedValue({ ok: true, data: { notificationId: "n-1" } });
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("submitLead", () => {
+  it("keeps the lead and says so when the code email fails", async () => {
+    sendEmail.mockResolvedValue({
+      ok: false,
+      error: emailError({ name: "application_error", message: "Resend is down" }),
+    });
+    const result = await submitLead(submission, context, now);
+
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        leadId: LEAD_ID,
+        email: lead.email,
+        resendAvailableAt: "2026-12-20T10:01:00.000Z",
+        codeSent: false,
+      },
+    });
+    expect(repository.recordLeadEvent).toHaveBeenCalledWith(
+      LEAD_ID,
+      "verification_send_failed",
+      "system",
+      { error: "Resend is down" },
+    );
+    expect(repository.recordLeadEvent).not.toHaveBeenCalledWith(
+      LEAD_ID,
+      "verification_sent",
+      expect.anything(),
+    );
+  });
+
+  it("sends the code with an idempotency key for this lead and code", async () => {
+    sendEmail.mockResolvedValue({ ok: true, data: { id: "email-1" } });
+    const result = await submitLead(submission, context, now);
+
+    expect(result.ok && result.data.codeSent).toBe(true);
+    expect(sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: lead.email,
+        idempotencyKey: `verification-code/${LEAD_ID}/${CODE_ID}`,
+      }),
+    );
+    expect(repository.recordLeadEvent).toHaveBeenCalledWith(LEAD_ID, "verification_sent", "system");
+  });
+
+  it("answers a filled honeypot like a sent code and stores nothing", async () => {
+    const result = await submitLead({ ...submission, website: "http://spam.example" }, context);
+    expect(result.ok && result.data.codeSent).toBe(true);
+    expect(repository.createLeadWithVerification).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("alertCodeEmailFailed", () => {
+  it("alerts the team on a lead's first failed code email", async () => {
+    repository.listLeadEvents.mockResolvedValue({
+      ok: true,
+      data: [event("created"), event("verification_send_failed")],
+    });
+    await alertCodeEmailFailed(LEAD_ID, "req-1");
+    expect(notifyCodeEmailFailed).toHaveBeenCalledWith(lead, { requestId: "req-1" });
+  });
+
+  it("stays quiet on later failures for the same lead", async () => {
+    repository.listLeadEvents.mockResolvedValue({
+      ok: true,
+      data: [event("verification_send_failed"), event("verification_send_failed")],
+    });
+    await alertCodeEmailFailed(LEAD_ID, "req-1");
+    expect(notifyCodeEmailFailed).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet once the visitor has confirmed anyway", async () => {
+    repository.findLeadById.mockResolvedValue({
+      ok: true,
+      data: { ...lead, status: "new", emailVerifiedAt: now },
+    });
+    repository.listLeadEvents.mockResolvedValue({
+      ok: true,
+      data: [event("verification_send_failed")],
+    });
+    await alertCodeEmailFailed(LEAD_ID, "req-1");
+    expect(notifyCodeEmailFailed).not.toHaveBeenCalled();
+  });
+});
+
+describe("createIntegrationLead", () => {
+  const input: IntegrationLead = {
+    name: "Jane Doe",
+    email: "jane@example.com",
+    company: undefined,
+    phone: undefined,
+    services: ["whatsapp-bot"],
+    message: "Asked for a quote on WhatsApp.",
+    budgetRange: undefined,
+    timeline: undefined,
+    integration: "whatsapp-bot",
+  };
+  const stored: Lead = {
+    ...lead,
+    source: "api",
+    status: "new",
+    name: input.name,
+    email: input.email,
+    services: input.services,
+    message: input.message ?? null,
+    emailVerifiedAt: now,
+    meta: { integration: "whatsapp-bot" },
+  };
+
+  it("passes the idempotency key to the insert", async () => {
+    repository.createVerifiedLead.mockResolvedValue({
+      ok: true,
+      data: { lead: stored, created: true },
+    });
+    const result = await createIntegrationLead(input, { idempotencyKey: "key-1", now });
+    expect(result).toEqual({ ok: true, data: { lead: stored, replayed: false } });
+    expect(repository.createVerifiedLead).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "api", email: input.email }),
+      now,
+      "key-1",
+    );
+  });
+
+  it("returns the first lead for a repeat of the same request", async () => {
+    repository.createVerifiedLead.mockResolvedValue({
+      ok: true,
+      data: { lead: stored, created: false },
+    });
+    const result = await createIntegrationLead(input, { idempotencyKey: "key-1", now });
+    expect(result).toEqual({ ok: true, data: { lead: stored, replayed: true } });
+  });
+
+  it("refuses a key that already belongs to a different lead", async () => {
+    repository.createVerifiedLead.mockResolvedValue({
+      ok: true,
+      data: { lead: stored, created: false },
+    });
+    const result = await createIntegrationLead(
+      { ...input, message: "A different enquiry." },
+      { idempotencyKey: "key-1", now },
+    );
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error.code).toBe("CONFLICT");
+  });
+});

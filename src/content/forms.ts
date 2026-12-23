@@ -32,6 +32,10 @@ export const formCopy = {
     title: "Check your email",
     intro: (email: string, subject: "message" | "brief") =>
       `We sent a 6-digit code to ${email}. Enter it to confirm your ${subject}.`,
+    // The code email failed, but the message or brief is stored and the team is told.
+    notSentTitle: "We could not send your code",
+    notSent: (email: string, subject: "message" | "brief") =>
+      `Your ${subject} is saved, but the email with your code to ${email} did not go out. Choose Resend code to try again. If a code does arrive, enter it here.`,
     codeLabel: "Verification code",
     confirm: "Confirm",
     resend: "Resend code",

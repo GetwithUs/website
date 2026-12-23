@@ -11,6 +11,12 @@ export type OutgoingEmail = {
   html: string;
   text: string;
   replyTo?: string;
+  /**
+   * Resend sends one email per key for 24 hours, so a retried request cannot
+   * deliver it twice. The same key with different content is refused, so use one
+   * key per distinct email. SMTP has no equivalent and ignores it.
+   */
+  idempotencyKey?: string;
 };
 
 let resend: Resend | null = null;
@@ -102,7 +108,7 @@ export async function sendEmail(email: OutgoingEmail): Promise<Result<{ id: stri
         text: email.text,
         replyTo: email.replyTo ?? env.EMAIL_REPLY_TO,
       },
-      { signal: AbortSignal.timeout(5000) },
+      { signal: AbortSignal.timeout(5000), idempotencyKey: email.idempotencyKey },
     );
     if (error) return err(emailError(error));
     return ok({ id: data?.id ?? null });

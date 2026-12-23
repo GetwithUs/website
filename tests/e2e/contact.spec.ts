@@ -36,6 +36,48 @@ test.describe("contact form", () => {
     expect(leads[0]).toMatchObject({ status: "pending_verification", source: "contact" });
   });
 
+  test("a code email that fails still reaches the code step and offers Resend", async ({
+    page,
+  }) => {
+    const email = `e2e.nocode.${Date.now()}@example.com`;
+    // The server keeps the lead and answers codeSent: false when the email provider fails;
+    // the console transport never fails, so the answers are stubbed here.
+    await page.route("**/api/v1/leads", (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          ok: true,
+          data: {
+            leadId: "11111111-1111-4111-8111-111111111111",
+            email,
+            resendAvailableAt: new Date().toISOString(),
+            codeSent: false,
+          },
+        },
+      }),
+    );
+    await page.route("**/api/v1/leads/resend", (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          data: { resendAvailableAt: new Date(Date.now() + 60_000).toISOString() },
+        },
+      }),
+    );
+    await page.goto("/contact");
+    await fillContact(page, email);
+    await page.getByRole("button", { name: "Send and verify" }).click();
+
+    await expect(page.getByRole("heading", { name: "We could not send your code" })).toBeVisible();
+    await expect(
+      page.getByText(`Your message is saved, but the email with your code to ${email}`),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Resend code" }).click();
+    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    await expect(page.getByText(`We sent a 6-digit code to ${email}`)).toBeVisible();
+    await expect(page.getByText("We sent a new code.")).toBeVisible();
+  });
+
   test("a honeypot submission looks successful but stores nothing", async ({ page }) => {
     const email = `e2e.bot.${Date.now()}@example.com`;
     await page.goto("/contact");

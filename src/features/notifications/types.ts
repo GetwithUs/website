@@ -2,7 +2,8 @@ import type { Lead } from "@/features/leads/types";
 import type { LeadDetail } from "@/features/leads/summary";
 import type { Result } from "@/lib/result";
 
-export type NotificationKind = "lead_verified" | "lead_status_changed" | "system";
+export type NotificationKind =
+  "lead_verified" | "lead_status_changed" | "lead_code_failed" | "system";
 export type DeliveryChannel = "email" | "slack" | "whatsapp";
 
 /** An in-app notification as the admin feed shows it. */

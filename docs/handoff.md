@@ -268,7 +268,7 @@ Not tested, and needed before launch (launch checklist item 13): Safari on macOS
 - `next-auth` 5 is a beta release, pinned. Read its changelog before upgrading.
 - The CSP allows inline scripts (see [0002](decisions/0002-security-headers.md)).
 - The notification feed shows the newest 100 notifications; there is no paging beyond that.
-- Leads cannot be deleted from the admin (spec section 15); spam is a status. Unverified leads are deleted by the daily cron after 7 days.
+- Leads cannot be deleted from the admin (spec section 15); spam is a status. Unverified leads are deleted by the daily cron after 7 days (30 when their code email failed).
 
 ## 8. Next steps not built
 

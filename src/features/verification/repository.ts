@@ -69,22 +69,29 @@ export async function consumeVerification(id: string, now: Date): Promise<Result
   }
 }
 
-/** Issues a new code: every earlier code for the lead is consumed first, in one transaction. */
+/**
+ * Issues a new code: every earlier code for the lead is consumed first, in one
+ * transaction. Returns the new code's ID.
+ */
 export async function replaceVerification(
   leadId: string,
   codeHash: string,
   expiresAt: Date,
   now: Date,
-): Promise<Result<null>> {
+): Promise<Result<{ id: string }>> {
   try {
-    await db.transaction(async (tx) => {
+    const created = await db.transaction(async (tx) => {
       await tx
         .update(emailVerifications)
         .set({ consumedAt: now })
         .where(and(eq(emailVerifications.leadId, leadId), isNull(emailVerifications.consumedAt)));
-      await tx.insert(emailVerifications).values({ leadId, codeHash, expiresAt });
+      const [row] = await tx
+        .insert(emailVerifications)
+        .values({ leadId, codeHash, expiresAt })
+        .returning({ id: emailVerifications.id });
+      return row;
     });
-    return ok(null);
+    return ok(created);
   } catch (error) {
     return err(dbError(error));
   }

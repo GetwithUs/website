@@ -17,6 +17,8 @@ type VerifyCodeStepProps = {
   /** What the code confirms, for the intro sentence. */
   subject: "message" | "brief";
   resendAvailableAt: string;
+  /** False when the code email failed: the step says so and points to Resend. */
+  codeSent?: boolean;
   onVerified: () => void;
   onResent: (resendAvailableAt: string) => void;
   onChangeEmail: () => void;
@@ -33,13 +35,15 @@ const textButton =
 
 /**
  * "We sent a 6-digit code": the code boxes, Confirm, Resend with a 60 second
- * countdown, and a way back to the form with every answer kept.
+ * countdown, and a way back to the form with every answer kept. When the code
+ * email failed, the same step explains that and offers Resend.
  */
 export default function VerifyCodeStep({
   leadId,
   email,
   subject,
   resendAvailableAt,
+  codeSent = true,
   onVerified,
   onResent,
   onChangeEmail,
@@ -103,10 +107,12 @@ export default function VerifyCodeStep({
     // PRIVATE_CLASS: the intro repeats the visitor's email, which must not reach analytics.
     <form onSubmit={onSubmit} noValidate className={cn(PRIVATE_CLASS, "grid gap-6")}>
       {/* Focus lands on the first code box; the intro is its description, so it is read out there. */}
-      <h2 className="type-h3">{formCopy.verify.title}</h2>
+      <h2 className="type-h3">{codeSent ? formCopy.verify.title : formCopy.verify.notSentTitle}</h2>
       <Field
         label={formCopy.verify.codeLabel}
-        hint={formCopy.verify.intro(email, subject)}
+        hint={
+          codeSent ? formCopy.verify.intro(email, subject) : formCopy.verify.notSent(email, subject)
+        }
         error={status.name === "error" ? status.message : undefined}
       >
         {(control) => (

@@ -38,24 +38,27 @@ export async function insertNotification(
 
 /**
  * Records one channel's delivery and the matching lead event
- * (`notification_sent` or `notification_failed`).
+ * (`notification_sent` or `notification_failed`). Without a notification (its
+ * insert failed), only the lead event is written.
  */
 export async function recordDelivery(delivery: {
-  notificationId: string;
+  notificationId: string | null;
   leadId: string | null;
   channel: DeliveryChannel;
   status: "sent" | "failed";
   error?: string;
 }): Promise<Result<null>> {
-  try {
-    await db.insert(notificationDeliveries).values({
-      notificationId: delivery.notificationId,
-      channel: delivery.channel,
-      status: delivery.status,
-      error: delivery.error ?? null,
-    });
-  } catch (error) {
-    return err(dbError(error));
+  if (delivery.notificationId) {
+    try {
+      await db.insert(notificationDeliveries).values({
+        notificationId: delivery.notificationId,
+        channel: delivery.channel,
+        status: delivery.status,
+        error: delivery.error ?? null,
+      });
+    } catch (error) {
+      return err(dbError(error));
+    }
   }
   if (!delivery.leadId) return ok(null);
   return recordLeadEvent(

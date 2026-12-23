@@ -1,0 +1,161 @@
+import { createHmac, randomUUID } from "node:crypto";
+import type { APIRequestContext } from "@playwright/test";
+import postgres from "postgres";
+import { createAdminSession } from "./support/db";
+import { baseUrl, databaseUrl, serverEnv } from "./support/env";
+import { expect, test } from "./support/test";
+
+/*
+ * Lead integrity against the real server and database: verifying twice, verifying a
+ * lead the team already handled, integration retries, and the cleanup keeping a lead
+ * whose code email failed. Rows are written directly, like support/db.ts does.
+ */
+
+const sql = postgres(databaseUrl, { max: 2, prepare: false, onnotice: () => undefined });
+test.afterAll(async () => {
+  await sql.end();
+});
+
+const CODE = "042517";
+
+/** A lead awaiting verification with an active code, `CODE`, as the form would leave it. */
+async function insertPendingLead(
+  options: { status?: string; daysOld?: number; codeEmailFailed?: boolean } = {},
+): Promise<{ id: string; email: string }> {
+  const id = randomUUID();
+  const email = `e2e.${id.slice(0, 8)}@example.com`;
+  const createdAt = new Date(Date.now() - (options.daysOld ?? 0) * 24 * 60 * 60 * 1000);
+  await sql`
+    insert into leads (id, source, status, name, email, services, message, created_at, updated_at)
+    values (${id}, 'contact', ${options.status ?? "pending_verification"}, 'E2E Pending Lead',
+      ${email}, '["web-development"]'::jsonb,
+      'We need a new marketing site that our team can edit.', ${createdAt}, ${createdAt})
+  `;
+  const codeHash = createHmac("sha256", serverEnv.VERIFICATION_PEPPER).update(CODE).digest("hex");
+  await sql`
+    insert into email_verifications (lead_id, code_hash, expires_at)
+    values (${id}, ${codeHash}, now() + interval '10 minutes')
+  `;
+  if (options.codeEmailFailed) {
+    await sql`
+      insert into lead_events (lead_id, type, actor, data)
+      values (${id}, 'verification_send_failed', 'system', '{"error":"Provider timed out"}'::jsonb)
+    `;
+  }
+  return { id, email };
+}
+
+async function eventTypes(leadId: string): Promise<string[]> {
+  const rows = await sql<{ type: string }[]>`
+    select type from lead_events where lead_id = ${leadId} order by created_at
+  `;
+  return rows.map((row) => row.type);
+}
+
+function verify(request: APIRequestContext, leadId: string) {
+  return request.post("/api/v1/leads/verify", {
+    headers: { Origin: baseUrl },
+    data: { leadId, code: CODE },
+  });
+}
+
+test.describe("lead integrity", () => {
+  test("the same correct code sent several times at once confirms the lead once", async ({
+    request,
+  }) => {
+    const lead = await insertPendingLead();
+    // A double submit and retries racing each other.
+    const responses = await Promise.all(Array.from({ length: 5 }, () => verify(request, lead.id)));
+    for (const response of responses) {
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toEqual({ ok: true, data: { verified: true } });
+    }
+    const [row] = await sql<{ status: string }[]>`select status from leads where id = ${lead.id}`;
+    expect(row.status).toBe("new");
+    expect((await eventTypes(lead.id)).filter((type) => type === "verified")).toHaveLength(1);
+  });
+
+  test("a correct code for a lead the team already moved answers 409 and writes nothing", async ({
+    request,
+  }) => {
+    const lead = await insertPendingLead({ status: "contacted" });
+    const response = await verify(request, lead.id);
+    expect(response.status()).toBe(409);
+    expect((await response.json()).error.code).toBe("CONFLICT");
+    const [row] = await sql<{ status: string; email_verified_at: Date | null }[]>`
+      select status, email_verified_at from leads where id = ${lead.id}
+    `;
+    expect(row).toEqual({ status: "contacted", email_verified_at: null });
+    expect(await eventTypes(lead.id)).not.toContain("verified");
+  });
+
+  test("an integration retry with the same Idempotency-Key gets the first lead", async ({
+    request,
+  }) => {
+    const email = `e2e.integration.${Date.now()}@example.com`;
+    const send = (message: string) =>
+      request.post("/api/v1/integrations/leads", {
+        headers: {
+          "x-api-key": serverEnv.LEADS_API_KEY,
+          "Idempotency-Key": `e2e-${email}`,
+        },
+        data: { name: "E2E Integration", email, message, integration: "whatsapp-bot" },
+      });
+
+    // Two at once, as when a client retries while the first request is still running.
+    const [first, second] = await Promise.all([
+      send("Asked for a quote."),
+      send("Asked for a quote."),
+    ]);
+    expect(first.status()).toBe(201);
+    expect(second.status()).toBe(201);
+    const ids = [(await first.json()).data.leadId, (await second.json()).data.leadId];
+    expect(ids[0]).toBe(ids[1]);
+    expect(
+      [first, second].map((response) => response.headers()["idempotent-replayed"]).sort(),
+    ).toEqual(["true", undefined]);
+    const rows = await sql`select id from leads where email = ${email}`;
+    expect(rows).toHaveLength(1);
+    expect((await eventTypes(ids[0])).filter((type) => type === "created")).toHaveLength(1);
+
+    const reused = await send("A different enquiry.");
+    expect(reused.status()).toBe(409);
+    expect(await sql`select id from leads where email = ${email}`).toHaveLength(1);
+
+    const bad = await request.post("/api/v1/integrations/leads", {
+      headers: { "x-api-key": serverEnv.LEADS_API_KEY, "Idempotency-Key": "two words" },
+      data: { name: "E2E Integration", email },
+    });
+    expect(bad.status()).toBe(400);
+  });
+
+  test("the cleanup keeps an unconfirmed lead whose code email failed, for 30 days", async ({
+    request,
+  }) => {
+    const failed = await insertPendingLead({ daysOld: 10, codeEmailFailed: true });
+    const abandoned = await insertPendingLead({ daysOld: 10 });
+    const expired = await insertPendingLead({ daysOld: 31, codeEmailFailed: true });
+
+    const response = await request.post("/api/v1/cron/cleanup", {
+      headers: { Authorization: `Bearer ${serverEnv.CRON_SECRET}` },
+    });
+    expect(response.status()).toBe(200);
+
+    const left = await sql<{ id: string }[]>`
+      select id from leads where id in ${sql([failed.id, abandoned.id, expired.id])}
+    `;
+    expect(left.map((row) => row.id)).toEqual([failed.id]);
+  });
+
+  test("the lead's timeline shows a code email that failed", async ({ page, context }) => {
+    const lead = await insertPendingLead({ codeEmailFailed: true });
+    const token = await createAdminSession();
+    await context.addCookies([{ name: "authjs.session-token", value: token, url: baseUrl }]);
+
+    await page.goto(`/admin/leads/${lead.id}`);
+    await page.getByRole("tab", { name: "Timeline" }).click();
+    await expect(
+      page.getByText("Verification code could not be emailed: Provider timed out"),
+    ).toBeVisible();
+  });
+});

@@ -8,7 +8,7 @@ export const privacyPolicy: LegalDocument = {
   title: "Privacy policy",
   description:
     "How GetwithUs collects, uses, stores, and protects the information you share with us through our website and services.",
-  updated: "2026-11-19",
+  updated: "2026-12-23",
   sections: [
     {
       id: "introduction",
@@ -200,7 +200,7 @@ export const privacyPolicy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Form submissions whose email address is never confirmed are deleted automatically after 7 days. Verification codes are deleted a day after they are used or expire.",
+          text: "Form submissions whose email address is never confirmed are deleted automatically after 7 days, or after 30 days if our email with the confirmation code could not be sent, so that we can still reply to you. Verification codes are deleted a day after they are used or expire.",
         },
         {
           type: "p",

@@ -23,6 +23,7 @@ export type LeadSource = "contact" | "brief" | "api";
 export type LeadEventType =
   | "created"
   | "verification_sent"
+  | "verification_send_failed"
   | "verified"
   | "status_changed"
   | "note_added"

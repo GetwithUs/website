@@ -20,6 +20,7 @@ import {
   replaceVerification,
 } from "@/features/verification/repository";
 import {
+  type AppError,
   conflict,
   notFound,
   rateLimited,
@@ -27,6 +28,7 @@ import {
   verificationInvalid,
   verificationLocked,
 } from "@/lib/errors";
+import { logger } from "@/lib/logger";
 import { err, ok, type Result } from "@/lib/result";
 import { sendEmail } from "@/server/email/client";
 import { renderEmail } from "@/server/email/render";
@@ -34,6 +36,9 @@ import VerificationCode from "@/server/email/templates/VerificationCode";
 import { rateLimit } from "@/server/rate-limit";
 
 const leadGone = () => notFound("That request has expired. Send the form again.");
+/** The lead left verification another way, for example the team already changed its status. */
+const leadAlreadyHandled = () =>
+  conflict("Our team already has this request, so there is nothing more to confirm.");
 
 /** A fresh code and its stored hash. The plain code exists only long enough to email it. */
 export function newCode(): { code: string; codeHash: string } {
@@ -46,20 +51,57 @@ export function resendAvailableAt(sentAt: Date): string {
   return new Date(sentAt.getTime() + RESEND_COOLDOWN_MS).toISOString();
 }
 
-/** Emails a verification code. Subject carries the code so it shows in notification previews. */
+/**
+ * Emails a verification code. Subject carries the code so it shows in notification
+ * previews. The idempotency key names this one code (lead and code row), so a
+ * repeated send of the same code is delivered once, while a resend's new code gets
+ * its own key.
+ */
 export async function sendCodeEmail(
   to: string,
   code: string,
+  codeId: { leadId: string; verificationId: string },
 ): Promise<Result<{ id: string | null }>> {
   const { html, text } = await renderEmail(createElement(VerificationCode, { code }));
-  return sendEmail({ to, subject: `Your ${site.name} verification code: ${code}`, html, text });
+  return sendEmail({
+    to,
+    subject: `Your ${site.name} verification code: ${code}`,
+    html,
+    text,
+    idempotencyKey: `verification-code/${codeId.leadId}/${codeId.verificationId}`,
+  });
+}
+
+/**
+ * Records that a code email did not go out, on the lead's timeline. That event
+ * also keeps the unconfirmed lead for 30 days instead of 7 (see
+ * deleteUnverifiedLeadsBefore), so the team can still reply to it.
+ */
+export async function recordCodeEmailFailure(
+  leadId: string,
+  error: AppError,
+  data: { resend?: boolean } = {},
+): Promise<void> {
+  // The provider's own words: an Error from SMTP, or a { name, message } object from Resend.
+  const cause: unknown = error.cause ?? error;
+  const message =
+    typeof cause === "object" && cause !== null && "message" in cause
+      ? String(cause.message)
+      : String(cause);
+  const recorded = await recordLeadEvent(leadId, "verification_send_failed", "system", {
+    ...data,
+    error: message.slice(0, 300),
+  });
+  if (!recorded.ok)
+    logger.error("Code email failure not recorded", { leadId, error: recorded.error });
 }
 
 /**
  * Checks a code against the lead's newest unconsumed code. A wrong code uses one
  * of five attempts; the fifth wrong attempt locks the code. Success confirms the
- * email and moves the lead to `new`. Repeating a successful verification is
- * harmless and reports `alreadyVerified`.
+ * email and moves the lead to `new`. Repeating a successful verification, even
+ * at the same moment, is harmless and reports `alreadyVerified`; a lead the team
+ * already moved out of verification answers CONFLICT.
  */
 export async function verifyCode(
   leadId: string,
@@ -85,7 +127,19 @@ export async function verifyCode(
   switch (attempt.outcome) {
     case "verified": {
       const completed = await completeVerification(leadId, verification.id, now);
-      return completed.ok ? ok({ lead: completed.data, alreadyVerified: false }) : completed;
+      if (!completed.ok) return completed;
+      switch (completed.data.outcome) {
+        case "verified":
+          return ok({ lead: completed.data.lead, alreadyVerified: false });
+        case "already_verified":
+          return ok({ lead: completed.data.lead, alreadyVerified: true });
+        case "conflict":
+          return err(leadAlreadyHandled());
+        case "code_spent":
+          return err(verificationExpired());
+        case "gone":
+          return err(leadGone());
+      }
     }
     case "expired": {
       const consumed = await consumeVerification(verification.id, now);
@@ -144,8 +198,14 @@ export async function resendCode(
   );
   if (!replaced.ok) return replaced;
 
-  const sent = await sendCodeEmail(lead.email, code);
-  if (!sent.ok) return sent;
+  const sent = await sendCodeEmail(lead.email, code, {
+    leadId,
+    verificationId: replaced.data.id,
+  });
+  if (!sent.ok) {
+    await recordCodeEmailFailure(leadId, sent.error, { resend: true });
+    return sent;
+  }
   await recordLeadEvent(leadId, "verification_sent", "system", { resend: true });
 
   return ok({ resendAvailableAt: resendAvailableAt(now) });

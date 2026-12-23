@@ -1,4 +1,17 @@
-import { and, count, desc, eq, ilike, lt, ne, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  exists,
+  ilike,
+  isNull,
+  lt,
+  ne,
+  not,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import { toLead, toLeadEvent } from "@/features/leads/mappers";
 import type {
   Lead,
@@ -32,38 +45,65 @@ function leadValues(lead: NewLead) {
 
 /**
  * Inserts a lead awaiting verification, its first verification code, and the
- * `created` event, in one transaction.
+ * `created` event, in one transaction. Returns the lead and the code's ID.
  */
 export async function createLeadWithVerification(
   lead: NewLead,
   verification: { codeHash: string; expiresAt: Date },
-): Promise<Result<Lead>> {
+): Promise<Result<{ lead: Lead; verificationId: string }>> {
   try {
     const created = await db.transaction(async (tx) => {
       const [row] = await tx.insert(leads).values(leadValues(lead)).returning();
-      await tx.insert(emailVerifications).values({ leadId: row.id, ...verification });
+      const [code] = await tx
+        .insert(emailVerifications)
+        .values({ leadId: row.id, ...verification })
+        .returning({ id: emailVerifications.id });
       await tx.insert(leadEvents).values({
         leadId: row.id,
         type: "created",
         actor: "client",
         data: { source: lead.source },
       });
-      return row;
+      return { lead: toLead(row), verificationId: code.id };
     });
-    return ok(toLead(created));
+    return ok(created);
   } catch (error) {
     return err(dbError(error));
   }
 }
 
-/** Inserts a lead that a trusted system already verified, with `created` and `verified` events. */
-export async function createVerifiedLead(lead: NewLead, verifiedAt: Date): Promise<Result<Lead>> {
+/**
+ * Inserts a lead that a trusted system already verified, with `created` and
+ * `verified` events. With an idempotency key that an earlier lead already holds,
+ * nothing is written and that lead comes back with `created: false`. The unique
+ * constraint makes a concurrent retry wait for the first insert, then find it.
+ */
+export async function createVerifiedLead(
+  lead: NewLead,
+  verifiedAt: Date,
+  idempotencyKey?: string,
+): Promise<Result<{ lead: Lead; created: boolean }>> {
   try {
     const created = await db.transaction(async (tx) => {
       const [row] = await tx
         .insert(leads)
-        .values({ ...leadValues(lead), status: "new", emailVerifiedAt: verifiedAt })
+        .values({
+          ...leadValues(lead),
+          status: "new",
+          emailVerifiedAt: verifiedAt,
+          idempotencyKey: idempotencyKey ?? null,
+        })
+        .onConflictDoNothing({ target: leads.idempotencyKey })
         .returning();
+      if (!row) {
+        const [first] = await tx
+          .select()
+          .from(leads)
+          .where(eq(leads.idempotencyKey, idempotencyKey ?? ""))
+          .limit(1);
+        if (!first) throw new Error("Idempotency key conflict without a lead");
+        return { lead: toLead(first), created: false };
+      }
       await tx.insert(leadEvents).values([
         {
           leadId: row.id,
@@ -73,9 +113,9 @@ export async function createVerifiedLead(lead: NewLead, verifiedAt: Date): Promi
         },
         { leadId: row.id, type: "verified", actor: "system", data: { by: "integration" } },
       ]);
-      return row;
+      return { lead: toLead(row), created: true };
     });
-    return ok(toLead(created));
+    return ok(created);
   } catch (error) {
     return err(dbError(error));
   }
@@ -91,30 +131,58 @@ export async function findLeadById(id: string): Promise<Result<Lead | null>> {
   }
 }
 
+/** What happened when a correct code was redeemed. */
+export type VerificationOutcome =
+  | { outcome: "verified"; lead: Lead }
+  | { outcome: "already_verified"; lead: Lead }
+  /** The lead left `pending_verification` some other way, for example an admin changed its status. */
+  | { outcome: "conflict" }
+  /** The code was consumed in the meantime, for example by a resend. */
+  | { outcome: "code_spent" }
+  | { outcome: "gone" };
+
 /**
- * Consumes the code, marks the email verified, moves the lead to `new`, and writes
- * the `verified` event, in one transaction.
+ * Redeems a correct code in one transaction: locks the lead, consumes the code
+ * only if it is still unconsumed, moves the lead from `pending_verification` to
+ * `new`, and writes the `verified` event. A second request for the same lead
+ * waits for the lock and then sees the lead verified, so it writes nothing.
  */
 export async function completeVerification(
   leadId: string,
   verificationId: string,
   now: Date,
-): Promise<Result<Lead>> {
+): Promise<Result<VerificationOutcome>> {
   try {
-    const updated = await db.transaction(async (tx) => {
-      await tx
+    const outcome = await db.transaction(async (tx): Promise<VerificationOutcome> => {
+      const [current] = await tx.select().from(leads).where(eq(leads.id, leadId)).for("update");
+      if (!current) return { outcome: "gone" };
+      if (current.emailVerifiedAt) return { outcome: "already_verified", lead: toLead(current) };
+      if (current.status !== "pending_verification") return { outcome: "conflict" };
+
+      const [consumed] = await tx
         .update(emailVerifications)
         .set({ consumedAt: now })
-        .where(eq(emailVerifications.id, verificationId));
+        .where(
+          and(
+            eq(emailVerifications.id, verificationId),
+            eq(emailVerifications.leadId, leadId),
+            isNull(emailVerifications.consumedAt),
+          ),
+        )
+        .returning({ id: emailVerifications.id });
+      if (!consumed) return { outcome: "code_spent" };
+
       const [row] = await tx
         .update(leads)
         .set({ status: "new", emailVerifiedAt: now })
         .where(and(eq(leads.id, leadId), eq(leads.status, "pending_verification")))
         .returning();
+      // The lead is locked and was pending, so this matches; never write the event if it did not.
+      if (!row) return { outcome: "conflict" };
       await tx.insert(leadEvents).values({ leadId, type: "verified", actor: "client", data: {} });
-      return row;
+      return { outcome: "verified", lead: toLead(row) };
     });
-    return ok(toLead(updated));
+    return ok(outcome);
   } catch (error) {
     return err(dbError(error));
   }
@@ -135,12 +203,34 @@ export async function recordLeadEvent(
   }
 }
 
-/** Deletes leads still awaiting verification that were created before `cutoff`. Returns the count. */
-export async function deleteUnverifiedLeadsBefore(cutoff: Date): Promise<Result<number>> {
+/**
+ * Deletes leads still awaiting verification that were created before `cutoff`.
+ * A lead whose code email failed (a `verification_send_failed` event) is a real
+ * enquiry we let down, so the team was alerted and it is kept until
+ * `failedSendCutoff` instead. Returns the count.
+ */
+export async function deleteUnverifiedLeadsBefore(
+  cutoff: Date,
+  failedSendCutoff: Date,
+): Promise<Result<number>> {
+  const sendFailed = exists(
+    db
+      .select({ id: leadEvents.id })
+      .from(leadEvents)
+      .where(and(eq(leadEvents.leadId, leads.id), eq(leadEvents.type, "verification_send_failed"))),
+  );
   try {
     const deleted = await db
       .delete(leads)
-      .where(and(eq(leads.status, "pending_verification"), lt(leads.createdAt, cutoff)))
+      .where(
+        and(
+          eq(leads.status, "pending_verification"),
+          or(
+            lt(leads.createdAt, failedSendCutoff),
+            and(lt(leads.createdAt, cutoff), not(sendFailed)),
+          ),
+        ),
+      )
       .returning({ id: leads.id });
     return ok(deleted.length);
   } catch (error) {
@@ -164,7 +254,7 @@ function likePattern(term: string): string {
 /**
  * One page of leads, newest first, with the total for pagination. Without a
  * status filter, leads still awaiting verification are left out: they are
- * unconfirmed and are deleted after 7 days.
+ * unconfirmed and are deleted after 7 days (30 when their code email failed).
  */
 export async function listLeads(
   query: LeadQuery,

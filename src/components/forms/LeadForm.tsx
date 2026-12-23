@@ -21,7 +21,13 @@ import { track } from "@/lib/analytics";
 
 type Phase =
   | { name: "editing" }
-  | { name: "verifying"; leadId: string; email: string; resendAvailableAt: string }
+  | {
+      name: "verifying";
+      leadId: string;
+      email: string;
+      resendAvailableAt: string;
+      codeSent: boolean;
+    }
   | { name: "done"; email: string };
 
 const fieldNames = ["name", "email", "company", "services", "message"] as const;
@@ -58,8 +64,9 @@ export default function LeadForm() {
         email={phase.email}
         subject="message"
         resendAvailableAt={phase.resendAvailableAt}
+        codeSent={phase.codeSent}
         onVerified={() => setPhase({ name: "done", email: phase.email })}
-        onResent={(resendAvailableAt) => setPhase({ ...phase, resendAvailableAt })}
+        onResent={(resendAvailableAt) => setPhase({ ...phase, resendAvailableAt, codeSent: true })}
         onChangeEmail={() => setPhase({ name: "editing" })}
       />
     );
