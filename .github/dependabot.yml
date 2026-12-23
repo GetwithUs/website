@@ -12,6 +12,17 @@ updates:
         patterns: ["next-auth", "@auth/*"]
       drizzle:
         patterns: ["drizzle-orm", "drizzle-kit"]
+    # three r183 deprecated THREE.Clock and logs a warning whenever one is created.
+    # @react-three/fiber 9.8.2 still creates one per canvas, and the e2e suite fails on
+    # any console warning, so every three update above 0.182 fails CI (PRs #5, #17, #24,
+    # #37). Remove this rule once a fiber release uses THREE.Timer, and in the same PR
+    # change shadows="soft" to "percentage" in src/components/three/ModelCanvas.tsx
+    # (newer three releases removed PCFSoftShadowMap). See docs/decisions/0001-versions.md.
+    ignore:
+      - dependency-name: "three"
+        versions: [">=0.183.0"]
+      - dependency-name: "@types/three"
+        versions: [">=0.183.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

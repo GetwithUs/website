@@ -88,6 +88,8 @@ Versions are pinned exactly in `package.json` (no `^` or `~`) so a fresh install
 
 Three r183 deprecated `THREE.Clock` and logs a console warning when one is constructed. `@react-three/fiber` 9.8.2, the newest release, still creates a `THREE.Clock` for every canvas, so three 0.183.0 to 0.187.0 print that warning on every page with a scene. Spec section 26.2 allows no console warnings on public pages. The build pins `three` 0.182.0, the last release before the deprecation, which is inside the peer ranges of both fiber (`>=0.156`) and drei (`>=0.159`). Move to the newest three once a fiber release switches to `THREE.Timer`.
 
+Update 2026-12-23: Dependabot proposed 0.187.0 four times (PRs #5, #17, #24, #37), and each failed the end-to-end suite on that warning. `.github/dependabot.yml` now ignores `three` and `@types/three` 0.183.0 and above (ignoring only 0.187.0 and above would make it propose 0.186.x, which warns too). When fiber moves to `THREE.Timer`, remove that rule, and in the same change set `shadows` to `"percentage"` instead of `"soft"` in `src/components/three/ModelCanvas.tsx`, because newer three releases removed `PCFSoftShadowMap`.
+
 ## Consequences
 
 - Upgrades are deliberate: bump a pin, run `pnpm check && pnpm build`, update this file.
