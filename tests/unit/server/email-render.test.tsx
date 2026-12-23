@@ -18,8 +18,31 @@ describe("renderEmail", () => {
 
   it("keeps headings in sentence case in the plain text", async () => {
     const { text } = await renderEmail(<VerificationCode code="482913" />);
-    const firstLine = text.trim().split("\n")[0] ?? "";
-    expect(firstLine).not.toBe(firstLine.toUpperCase());
+    // html-to-text uppercases headings unless render.ts says otherwise.
+    expect(text).toContain("Confirm your email");
+    expect(text).not.toContain("CONFIRM YOUR EMAIL");
+  });
+
+  // The whole plain-text copy of one email, so a change in the parser stack that alters the text
+  // (not only one that breaks it) fails here.
+  it("produces exactly the same plain text for the verification email", async () => {
+    const { text } = await renderEmail(<VerificationCode code="482913" />);
+    expect(text).toMatchInlineSnapshot(`
+      "GetwithUs
+
+
+      Confirm your email
+
+      Enter this code on the page you came from to confirm your email address.
+
+      482913
+
+      Expires in 10 minutes. If you did not request this, ignore this email.
+
+      ----------------------------------------
+
+      GetwithUs, connect@getwithus.in"
+    `);
   });
 
   it.each([
