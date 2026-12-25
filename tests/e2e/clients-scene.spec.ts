@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { createAdminSession } from "./support/db";
 import { baseUrl } from "./support/env";
+import { revealWholePage } from "./support/reveal";
 import { expect, test } from "./support/test";
 
 /*
@@ -66,17 +67,7 @@ test("on a phone the ring's cards stay out of the tab order: axe passes on / and
     await page.goto(path);
     await expect(sceneBox(page)).toContainText("Riverside Bakery");
     await page.waitForLoadState("networkidle");
-    // As in a11y.spec.ts: scroll the whole page so every block is checked as a visitor sees it.
-    await page.evaluate(async () => {
-      const step = Math.round(window.innerHeight * 0.6);
-      for (let y = 0; y < document.documentElement.scrollHeight; y += step) {
-        window.scrollTo(0, y);
-        await new Promise((done) => setTimeout(done, 120));
-      }
-      window.scrollTo(0, 0);
-    });
-    await expect(page.locator('.reveal[data-enter="waiting"]')).toHaveCount(0);
-    await page.waitForTimeout(1200);
+    await revealWholePage(page);
     await expect(sceneBox(page).locator("canvas")).toHaveCount(0);
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -98,9 +89,14 @@ test("on a desktop the ring's box shows the cards until the first interaction, t
     await page.goto(path);
     await expect(sceneBox(page)).toContainText("Riverside Bakery");
     await expect(sceneBox(page).locator("canvas")).toHaveCount(0);
+    const cardsHeight = await sceneBox(page).evaluate((box) => (box as HTMLElement).offsetHeight);
     await sceneBox(page).scrollIntoViewIfNeeded();
     await keepInteracting(page);
     await expect(sceneBox(page).locator("canvas"), path).toHaveCount(1, { timeout: 20_000 });
+    // The ring takes the cards' space: nothing below the box moves when it comes in.
+    expect(await sceneBox(page).evaluate((box) => (box as HTMLElement).offsetHeight), path).toBe(
+      cardsHeight,
+    );
     await page.waitForTimeout(1500);
   }
 });

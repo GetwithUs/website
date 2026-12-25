@@ -123,6 +123,9 @@ export default function ClientsScene3D({
   // "canRender3D" is null while undecided, true if WebGL2 is available, false otherwise.
   const [canRender3D, setCanRender3D] = useState<boolean | null>(null);
 
+  // The cards' box height just before the ring replaces them (0 until then).
+  const [cardsBoxHeight, setCardsBoxHeight] = useState(0);
+
   // Pause rendering when off-screen or tab hidden (shared hook).
   const onScreen = useOnScreen(wrapperRef, { threshold: 0, rootMargin: "0px" });
 
@@ -149,14 +152,18 @@ export default function ClientsScene3D({
   useEffect(() => {
     if (intent && near && canRender3D === null) {
       const supported = hasWebGL2();
-      requestAnimationFrame(() => setCanRender3D(supported));
+      requestAnimationFrame(() => {
+        setCardsBoxHeight(wrapperRef.current?.offsetHeight ?? 0);
+        setCanRender3D(supported);
+      });
     }
   }, [intent, near, canRender3D]);
 
   const height = size === "large" ? "h-[520px]" : "h-[380px]";
-  // Until the ring is live the cards set the height, from the ring's height up on desktops
-  // (so the ring takes the same space when it comes in) and their own height on phones and
-  // tablets, which never get the ring (STILL_ONLY_QUERY in useSceneIntent, here in CSS).
+  // Until the ring is live the cards set the height: at least the ring's height on desktops,
+  // and their own on phones and tablets, which never get the ring (STILL_ONLY_QUERY in
+  // useSceneIntent, here in CSS). The ring then keeps the taller of its own height and the
+  // cards' box (the canvas fills its box), so the page below never moves when it comes in.
   const cardsHeight = `grid place-items-center ${size === "large" ? "min-h-[520px]" : "min-h-[380px]"} max-md:min-h-0 pointer-coarse:min-h-0`;
   const active = onScreen && !reduce;
 
@@ -181,7 +188,10 @@ export default function ClientsScene3D({
         ref={wrapperRef}
         className={`${shouldRender ? height : cardsHeight} w-full overflow-hidden rounded-card`}
         aria-hidden="true"
-        style={{ touchAction: "pan-y" }}
+        style={{
+          touchAction: "pan-y",
+          ...(shouldRender && cardsBoxHeight ? { minHeight: cardsBoxHeight } : null),
+        }}
       >
         {shouldRender ? (
           <SceneErrorBoundary>
