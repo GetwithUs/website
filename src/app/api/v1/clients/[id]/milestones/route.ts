@@ -1,4 +1,4 @@
-import { adminWriteError, isRecordId } from "@/features/admin/api";
+import { adminWriteError, isMissingReference, isRecordId } from "@/features/admin/api";
 import { CLIENTS_TAG, getClientById, upsertMilestones } from "@/features/clients/service";
 import { milestonesReplaceSchema } from "@/features/clients/schema";
 import { notFound } from "@/lib/errors";
@@ -24,15 +24,22 @@ export const PUT = withHandler<{ id: string }>(async (request, { params, request
   const client = await getClientById(id);
   if (!client) return fail(clientNotFound(), requestId);
 
-  const milestones = await upsertMilestones(
-    id,
-    body.data.map((m, i) => ({
-      title: m.title,
-      description: m.description ?? "",
-      milestoneDate: m.milestoneDate ? new Date(m.milestoneDate) : null,
-      sortOrder: m.sortOrder ?? i,
-    })),
-  );
+  let milestones;
+  try {
+    milestones = await upsertMilestones(
+      id,
+      body.data.map((m, i) => ({
+        title: m.title,
+        description: m.description ?? "",
+        milestoneDate: m.milestoneDate ? new Date(m.milestoneDate) : null,
+        sortOrder: m.sortOrder ?? i,
+      })),
+    );
+  } catch (error) {
+    // The client was deleted between the lookup and the save (another tab, another admin).
+    if (isMissingReference(error)) return fail(clientNotFound(), requestId);
+    throw error;
+  }
   // A draft client's milestones are not public.
   if (touchesPublicSite(client.status)) expireTag(CLIENTS_TAG);
   return ok({ milestones });

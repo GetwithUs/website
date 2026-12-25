@@ -298,6 +298,23 @@ describe("PUT /api/v1/clients/:id/milestones", () => {
     expect(clients.upsertMilestones).not.toHaveBeenCalled();
   });
 
+  it("answers 404 when the client is deleted between the lookup and the save", async () => {
+    clients.upsertMilestones.mockRejectedValue(
+      new DrizzleQueryError(
+        "insert into client_milestones ...",
+        [],
+        Object.assign(new Error("violates foreign key constraint"), { code: "23503" }),
+      ),
+    );
+    const response = await call(milestonesRoute.PUT, {
+      method: "PUT",
+      id: ID,
+      body: [{ title: "Discovery" }],
+    });
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe("NOT_FOUND");
+  });
+
   it("replaces the timeline and answers with it", async () => {
     clients.upsertMilestones.mockResolvedValue([{ id: OTHER_ID, title: "Discovery" }]);
     const response = await call(milestonesRoute.PUT, {

@@ -3,8 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const auth = vi.hoisted(() => ({ getAdmin: vi.fn() }));
 vi.mock("@/features/admin/auth", () => auth);
 
-const { adminWriteError, insertWithSlug, isRecordId, isUniqueViolation, slugTaken } =
-  await import("@/features/admin/api");
+const {
+  adminWriteError,
+  insertWithSlug,
+  isMissingReference,
+  isRecordId,
+  isUniqueViolation,
+  slugTaken,
+} = await import("@/features/admin/api");
 const { DrizzleQueryError } = await import("drizzle-orm/errors");
 
 const SITE = "http://localhost:3000";
@@ -130,5 +136,14 @@ describe("insertWithSlug", () => {
     await expect(insertWithSlug("post", "hello", vi.fn(), insert)).rejects.toThrow(
       "connection reset",
     );
+  });
+});
+
+describe("isMissingReference", () => {
+  it("finds a foreign key violation under Drizzle's wrapper, and nothing else", () => {
+    const fk = Object.assign(new Error("violates foreign key constraint"), { code: "23503" });
+    expect(isMissingReference(new DrizzleQueryError("insert ...", [], fk))).toBe(true);
+    expect(isMissingReference(Object.assign(new Error("dup"), { code: "23505" }))).toBe(false);
+    expect(isMissingReference(new Error("timeout"))).toBe(false);
   });
 });

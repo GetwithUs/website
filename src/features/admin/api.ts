@@ -31,18 +31,30 @@ export function slugTaken(kind: "post" | "client"): AppError {
   return new AppError("CONFLICT", message, { details: { fieldErrors: { slug: [message] } } });
 }
 
-/**
- * True when a write failed on a unique constraint. On blog posts and clients the slug is the only
- * one, so this is the slug race the explicit check cannot see (two saves at once). Drizzle wraps
- * the driver's error, so the Postgres code is on a cause.
- */
-export function isUniqueViolation(error: unknown): boolean {
+/** The Postgres error code of a failed query, if any. Drizzle wraps the driver's error in a cause. */
+function postgresCode(error: unknown): string | undefined {
   let current = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
-    if ("code" in current && current.code === "23505") return true;
+    if ("code" in current && typeof current.code === "string") return current.code;
     current = current.cause;
   }
-  return false;
+  return undefined;
+}
+
+/**
+ * True when a write failed on a unique constraint. On blog posts and clients the slug is the only
+ * one, so this is the slug race the explicit check cannot see (two saves at once).
+ */
+export function isUniqueViolation(error: unknown): boolean {
+  return postgresCode(error) === "23505";
+}
+
+/**
+ * True when a write failed because a row it points at is gone (a foreign key), for example a
+ * timeline saved while another tab deletes the client.
+ */
+export function isMissingReference(error: unknown): boolean {
+  return postgresCode(error) === "23503";
 }
 
 /** Attempts for a generated slug: each one after a race takes the next free suffix. */
