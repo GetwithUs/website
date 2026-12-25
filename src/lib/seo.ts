@@ -21,12 +21,14 @@ const defaultImage = {
 };
 
 const escapedName = site.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// One or more trailing "| GetwithUs", in any letter case and with any spacing around the bar.
-const trailingSiteName = new RegExp(`(?:\\s*\\|\\s*${escapedName}\\s*)+$`, "i");
+// One or more trailing "| GetwithUs" (or a hyphen, en dash or em dash before the name), in any
+// letter case and with any spacing around the separator.
+const trailingSiteName = new RegExp(`(?:\\s*[|\\-\\u2013\\u2014]\\s*${escapedName}\\s*)+$`, "i");
 
 /**
- * The title without a trailing "| GetwithUs" (any case, any spacing, once or repeated), which
- * the title template adds itself. Admin SEO titles often carry it already.
+ * The title without a trailing "| GetwithUs" or "- GetwithUs" (also with an en or em dash;
+ * any case, any spacing, once or repeated), which the title template adds itself. Admin SEO
+ * titles often carry it already. The name anywhere else stays.
  */
 export function withoutSiteName(title: string): string {
   return title.replace(trailingSiteName, "").trim();

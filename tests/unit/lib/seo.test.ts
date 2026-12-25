@@ -10,15 +10,24 @@ describe("withoutSiteName", () => {
     ],
     ["Pricing|getwithus", "Pricing"],
     ["Pricing | GETWITHUS | GetwithUs", "Pricing"],
+    ["Pricing - GetwithUs", "Pricing"],
+    ["Pricing-getwithus", "Pricing"],
+    ["Pricing \u2013 GetwithUs", "Pricing"],
+    ["Pricing\u2014  GETWITHUS ", "Pricing"],
+    ["Pricing \u2014 GetwithUs | GetwithUs", "Pricing"],
   ])("drops a trailing site name from %j", (input, expected) => {
     expect(withoutSiteName(input)).toBe(expected);
   });
 
-  it("keeps the name anywhere but the end", () => {
-    expect(withoutSiteName("GetwithUs | Pricing")).toBe("GetwithUs | Pricing");
-    expect(withoutSiteName("Why GetwithUs builds in your accounts")).toBe(
-      "Why GetwithUs builds in your accounts",
-    );
+  it.each([
+    "GetwithUs | Pricing",
+    "Why GetwithUs builds in your accounts",
+    "Why we started GetwithUs",
+    "Pricing | GetwithUs Pro",
+    "Notes | getwithus.in",
+    "Pricing - GetwithUs Pro",
+  ])("keeps %j, where the name is not a trailing suffix", (title) => {
+    expect(withoutSiteName(title)).toBe(title);
   });
 });
 
