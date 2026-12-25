@@ -29,6 +29,14 @@ describe("withoutSiteName", () => {
   ])("keeps %j, where the name is not a trailing suffix", (title) => {
     expect(withoutSiteName(title)).toBe(title);
   });
+
+  it("stays fast on a crafted title with runs of spaces between repeated names", () => {
+    // With the trailing space inside the repeated group this took about 5 seconds, doubling with each repeat.
+    const crafted = "|GetwithUs     ".repeat(10) + "x";
+    const started = performance.now();
+    expect(withoutSiteName(crafted)).toBe(crafted.trim());
+    expect(performance.now() - started).toBeLessThan(50);
+  });
 });
 
 describe("pageMetadata", () => {

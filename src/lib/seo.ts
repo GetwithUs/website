@@ -23,7 +23,10 @@ const defaultImage = {
 const escapedName = site.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // One or more trailing "| GetwithUs" (or a hyphen, en dash or em dash before the name), in any
 // letter case and with any spacing around the separator.
-const trailingSiteName = new RegExp(`(?:\\s*[|\\-\\u2013\\u2014]\\s*${escapedName}\\s*)+$`, "i");
+// The final \s* sits outside the repeated group: inside it, the spaces between repeats could be
+// split many ways, and a crafted title (runs of spaces between repeated names) would take
+// exponential time on every render.
+const trailingSiteName = new RegExp(`(?:\\s*[|\\-\\u2013\\u2014]\\s*${escapedName})+\\s*$`, "i");
 
 /**
  * The title without a trailing "| GetwithUs" or "- GetwithUs" (also with an en or em dash;

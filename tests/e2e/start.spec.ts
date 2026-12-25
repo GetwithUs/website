@@ -50,7 +50,12 @@ test("the project brief validates each step, keeps the draft, and reaches the co
   await page.getByText("Not sure yet", { exact: true }).click();
   await expect(proceed).toHaveAccessibleDescription("Choose a timeline.");
   await page.getByText("Exploring", { exact: true }).click();
+  // Step 4 fetches its form token when it appears, and the server refuses a submission that
+  // arrives less than 3 s after the token was issued. Wait for the token itself, so a slow token
+  // request can't eat into the wait below (that made this test flaky on a cold server).
+  const token = page.waitForResponse((response) => response.url().endsWith("/api/v1/forms/token"));
   await page.getByRole("button", { name: "Continue" }).click();
+  await token;
 
   // Step 4: details, then submit.
   await page.getByLabel("Name").fill("Test Lead Two");
