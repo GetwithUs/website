@@ -19,3 +19,20 @@ export function swapAndRenumber(ordered: Ordered[], id: string, otherId: string)
     row.displayOrder === position ? [] : [{ id: row.id, displayOrder: position }],
   );
 }
+
+/**
+ * The display_order writes that move one client to a position (0 is first, clamped to the list)
+ * in a list already in display order, numbering every client 0, 1, 2... from the top. This is
+ * what a number typed in the client form means, so it never ties with the renumbered clients.
+ * Only rows whose number changes are listed. Null when the id is not in the list.
+ */
+export function moveToPosition(ordered: Ordered[], id: string, position: number): Ordered[] | null {
+  const moving = ordered.find((row) => row.id === id);
+  if (!moving) return null;
+  const rest = ordered.filter((row) => row.id !== id);
+  const at = Math.max(0, Math.min(Math.trunc(position), rest.length));
+  const next = [...rest.slice(0, at), moving, ...rest.slice(at)];
+  return next.flatMap((row, index) =>
+    row.displayOrder === index ? [] : [{ id: row.id, displayOrder: index }],
+  );
+}

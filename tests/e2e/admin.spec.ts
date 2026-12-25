@@ -8,6 +8,7 @@ import {
   insertClient,
   insertPost,
   holdClientLock,
+  holdClientSlug,
   milestoneTitles,
   postSlug,
   setDisplayOrder,
@@ -263,10 +264,18 @@ test.describe("admin", () => {
       const names = page.locator("tbody tr td:nth-child(2)");
       await expect(names).toHaveText([`${tag} A`, `${tag} B`, `${tag} C`]);
 
-      await page.getByRole("button", { name: `Move ${tag} C up`, exact: true }).click();
+      // With the keyboard: focus stays on the moved row's button, so Enter can move it again.
+      const cUp = page.getByRole("button", { name: `Move ${tag} C up`, exact: true });
+      await cUp.focus();
+      await page.keyboard.press("Enter");
       await expect(names).toHaveText([`${tag} A`, `${tag} C`, `${tag} B`]);
-      await page.getByRole("button", { name: `Move ${tag} C up`, exact: true }).click();
+      await expect(cUp).toBeFocused();
+      await page.keyboard.press("Enter");
       await expect(names).toHaveText([`${tag} C`, `${tag} A`, `${tag} B`]);
+      // At the top "Move up" is disabled, so focus moves to the same row's "Move down".
+      await expect(
+        page.getByRole("button", { name: `Move ${tag} C down`, exact: true }),
+      ).toBeFocused();
       await page.getByRole("button", { name: `Move ${tag} A down`, exact: true }).click();
       await expect(names).toHaveText([`${tag} C`, `${tag} B`, `${tag} A`]);
 
@@ -325,6 +334,10 @@ test.describe("admin", () => {
 
       await page.goto("/admin/clients/new");
       await expect(page.getByLabel("Display order", { exact: true })).toHaveValue("");
+      await expect(page.getByLabel("Display order", { exact: true })).toHaveAttribute(
+        "placeholder",
+        "Last",
+      );
       await page.getByLabel(/^Name/).fill(`${tag} C`);
       await page.getByLabel(/^Industry/).fill("Retail");
       await page.getByLabel(/^Tagline/).fill("A short line about the client.");
@@ -340,6 +353,73 @@ test.describe("admin", () => {
         `${tag} B`,
         `${tag} C`,
       ]);
+    });
+
+    test("a create and a move at the same moment still put the new client last", async ({
+      context,
+    }) => {
+      const stamp = Date.now();
+      const tag = `E2E Create race ${stamp}`;
+      // Every client still at order 0, as before this change, so ties decide the order.
+      const [a, b, c] = [
+        await insertClient(`${tag} A`, `e2e-create-race-${stamp}-a`),
+        await insertClient(`${tag} B`, `e2e-create-race-${stamp}-b`),
+        await insertClient(`${tag} C`, `e2e-create-race-${stamp}-c`),
+      ];
+      created.clients.push(a!, b!, c!);
+      await signIn(context);
+      const headers = { origin: baseUrl };
+      const slug = `e2e-create-race-${stamp}-new`;
+
+      // The create waits on its slug in the middle of its transaction, after it has worked out
+      // its place; the move is sent meanwhile. It must queue behind the create (the order lock)
+      // instead of renumbering the list underneath it.
+      const release = await holdClientSlug(slug);
+      const create = context.request.post("/api/v1/clients", {
+        headers,
+        data: { name: `${tag} New`, slug, industry: "Retail", tagline: "A short line." },
+      });
+      await waitForLockWaiters(1);
+      const move = context.request.post("/api/v1/clients/reorder", {
+        headers,
+        data: { id: c, swapWith: b },
+      });
+      await Promise.race([move, waitForLockWaiters(2)]);
+      await release();
+
+      expect((await create).status()).toBe(201);
+      expect((await move).status()).toBe(200);
+      const newId = await clientIdByName(`${tag} New`);
+      if (newId) created.clients.push(newId);
+      expect(await clientOrder(tag)).toEqual([`${tag} A`, `${tag} C`, `${tag} B`, `${tag} New`]);
+    });
+
+    test("a display order typed in the form moves the client to that place", async ({
+      page,
+      context,
+    }) => {
+      const stamp = Date.now();
+      const tag = `E2E Typed ${stamp}`;
+      const ids = [];
+      for (const letter of ["A", "B", "C", "D"]) {
+        ids.push(
+          await insertClient(`${tag} ${letter}`, `e2e-typed-${stamp}-${letter.toLowerCase()}`),
+        );
+      }
+      created.clients.push(...ids);
+      for (const [index, id] of ids.entries()) await setDisplayOrder(id, index);
+      await signIn(context);
+
+      await page.goto(`/admin/clients/${ids[3]}/edit`);
+      const order = page.getByLabel("Display order", { exact: true });
+      await expect(order).toHaveValue("3");
+      await order.fill("");
+      await expect(order).toHaveAttribute("placeholder", "Unchanged");
+      await order.fill("0");
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await expect(page.getByText("Client updated")).toBeVisible();
+      // D goes first and the others shift along; typing 0 used to tie D with A.
+      expect(await clientOrder(tag)).toEqual([`${tag} D`, `${tag} A`, `${tag} B`, `${tag} C`]);
     });
 
     test("an edit page for a malformed id is a 404, not a server error", async ({

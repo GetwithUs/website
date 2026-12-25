@@ -159,7 +159,9 @@ function TagInput({
 const inputClasses =
   "w-full rounded-control border border-line bg-card px-3 py-2 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent aria-invalid:border-err";
 const labelClasses = "mb-1 block text-sm font-semibold text-ink";
-const fieldClasses = "grid gap-1";
+// min-w-0: a grid item is otherwise as wide as its widest content (a file input is about 300 px),
+// which pushed the form wider than a phone screen.
+const fieldClasses = "grid min-w-0 gap-1";
 
 export default function ClientForm({ client, milestones: initialMilestones }: ClientFormProps) {
   const router = useRouter();
@@ -507,7 +509,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               }}
               id="cf-logo"
               {...invalidProps("cf-logo", fieldErrors.logoUrl)}
-              className="text-sm text-body"
+              className="w-full max-w-full min-w-0 text-sm text-body"
             />
             <FieldError controlId="cf-logo" message={fieldErrors.logoUrl} />
             {uploadingLogo && <p className="text-xs text-muted">Uploading…</p>}
@@ -551,7 +553,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               }}
               id="cf-cover"
               {...invalidProps("cf-cover", fieldErrors.coverImageUrl)}
-              className="text-sm text-body"
+              className="w-full max-w-full min-w-0 text-sm text-body"
             />
             <FieldError controlId="cf-cover" message={fieldErrors.coverImageUrl} />
             {uploadingCover && <p className="text-xs text-muted">Uploading…</p>}
@@ -851,14 +853,21 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               type="number"
               min={0}
               value={displayOrder ?? ""}
-              placeholder="Last"
+              placeholder={isEdit ? "Unchanged" : "Last"}
               onChange={(e) => {
                 setDisplayOrderChanged(true);
                 setDisplayOrder(e.target.value === "" ? null : Number(e.target.value));
               }}
-              {...invalidProps("cf-order", fieldErrors.displayOrder)}
-              className="w-20 rounded-control border border-line bg-card px-2 py-1.5 text-sm text-ink aria-invalid:border-err"
+              aria-invalid={fieldErrors.displayOrder ? true : undefined}
+              aria-describedby={
+                fieldErrors.displayOrder ? "cf-order-hint cf-order-error" : "cf-order-hint"
+              }
+              className="w-28 rounded-control border border-line bg-card px-2 py-1.5 text-sm text-ink aria-invalid:border-err"
             />
+            <p id="cf-order-hint" className="w-full text-xs text-muted">
+              The place in the clients list, 0 first. Saving a number moves the client there and
+              shifts the others; leave it empty to keep it {isEdit ? "where it is" : "last"}.
+            </p>
             <FieldError controlId="cf-order" message={fieldErrors.displayOrder} />
           </div>
         </div>

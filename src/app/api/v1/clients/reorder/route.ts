@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { adminWriteError } from "@/features/admin/api";
 import { clientReorderSchema } from "@/features/admin/schema";
-import { CLIENTS_TAG, swapClientOrder } from "@/features/clients/service";
+import { CASE_STUDY_PAGES, CLIENTS_TAG, swapClientOrder } from "@/features/clients/service";
 import { notFound } from "@/lib/errors";
 import { fail, ok, parseJson, withHandler } from "@/lib/http";
 import { expireTag, touchesPublicSite } from "@/lib/revalidate";
@@ -28,7 +28,7 @@ export const POST = withHandler(async (request, { requestId }) => {
     expireTag(CLIENTS_TAG);
     revalidatePath("/");
     revalidatePath("/clients");
-    revalidatePath("/clients/[slug]", "page");
+    revalidatePath(CASE_STUDY_PAGES, "page");
   }
   return ok({ reordered: true });
 });

@@ -243,7 +243,7 @@ The admin's blog and clients editors. Every route in this section needs the admi
 
 Slugs: a slug the admin sends is kept exactly. If another post (or client) already has it, the answer is `409 CONFLICT` with the message in `details.fieldErrors.slug`, on create and on update, and nothing is written; the editors show it under the slug field. Only a create without a slug gets a generated one, made from the title (or name) with `-2`, `-3`... added when needed; if parallel creates race for the same generated slug, the loser takes the next suffix.
 
-A client created without `displayOrder` goes last (one more than the highest). The client form sends `displayOrder` only when the admin changes it.
+`displayOrder` on a client create or update is a position, 0 first: the client is moved there and every client is numbered 0, 1, 2... again, so a typed number never ties with another client. Without it a create goes last and an update leaves the order alone; the client form sends it only when the admin changes the field. Creates, typed positions and reorders take one lock, so they run one after another.
 
 ```json
 {

@@ -9,11 +9,17 @@ import {
   type ClientMilestone,
   type NewClientMilestone,
 } from "@/server/db/schema/clients";
-import { slugify } from "@/features/blog/slug";
-import { swapAndRenumber } from "@/features/clients/order";
+import { slugify, slugWithSuffix } from "@/features/blog/slug";
+import { moveToPosition, swapAndRenumber } from "@/features/clients/order";
 
 export const CLIENTS_TAG = "clients";
 export { slugify };
+
+/**
+ * Every case study page, for revalidatePath when the order (and so each page's "Next story")
+ * changes. The page sits in the (marketing) route group, which a route pattern must include.
+ */
+export const CASE_STUDY_PAGES = "/(marketing)/clients/[slug]";
 
 /**
  * The one client order, for the public site and the admin list alike: display_order, then oldest
@@ -267,81 +273,135 @@ export async function isSlugTaken(slug: string, excludeId?: string): Promise<boo
 }
 
 /**
- * A free slug from a base, suffixed -2, -3... when taken. Only for slugs the server generates (a
- * create without one); a slug the admin chose is checked with isSlugTaken and never renamed.
+ * A free slug from a base, suffixed -2, -3... when taken (the root is shortened so the result
+ * stays within the 80-character limit). Only for slugs the server generates (a create without
+ * one); a slug the admin chose is checked with isSlugTaken and never renamed.
  */
 export async function uniqueSlug(base: string): Promise<string> {
   const root = slugify(base) || "client";
   let candidate = root;
   let suffix = 2;
   while (await isSlugTaken(candidate)) {
-    candidate = `${root}-${suffix++}`;
+    candidate = slugWithSuffix(root, suffix++);
   }
   return candidate;
 }
 
-/** The display_order that puts a new client after every existing one. */
-export async function nextDisplayOrder(): Promise<number> {
-  const [row] = await db
-    .select({ next: sql<number>`coalesce(max(${clients.displayOrder}), -1) + 1` })
-    .from(clients);
-  return Number(row?.next ?? 0);
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Serializes every write to the client order (a create, a typed position, a move) until the
+ * transaction ends. Without it a create could read the highest number, a move could then renumber
+ * the list, and the create would land in the middle of it.
+ */
+async function lockClientOrder(tx: Tx): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('clients.display_order'))`);
 }
 
+/**
+ * Every client in CLIENT_ORDER, with all client rows locked first, always in id order (one lock
+ * order for every request, so they cannot deadlock). The order is read in a second statement:
+ * under READ COMMITTED a locking SELECT that had to wait returns the rows' newest values but keeps
+ * the order it sorted them in before waiting, and renumbering from that would undo the other
+ * write. A new statement sees everything committed before it.
+ */
+async function lockedClientOrder(tx: Tx) {
+  await tx.select({ id: clients.id }).from(clients).orderBy(asc(clients.id)).for("update");
+  return tx
+    .select({
+      id: clients.id,
+      slug: clients.slug,
+      status: clients.status,
+      displayOrder: clients.displayOrder,
+    })
+    .from(clients)
+    .orderBy(...CLIENT_ORDER);
+}
+
+/** Writes new display_order values (from swapAndRenumber or moveToPosition). */
+async function writeOrder(tx: Tx, writes: { id: string; displayOrder: number }[]): Promise<void> {
+  for (const write of writes) {
+    await tx
+      .update(clients)
+      // Order is not an edit to the case study, so updated_at (the sitemap's lastModified) stays.
+      .set({ displayOrder: write.displayOrder, updatedAt: sql`${clients.updatedAt}` })
+      .where(eq(clients.id, write.id));
+  }
+}
+
+/** Moves a client to a position (0 is first) and returns the display_order it ends up with. */
+async function placeClient(tx: Tx, id: string, position: number): Promise<number> {
+  const rows = await lockedClientOrder(tx);
+  await writeOrder(tx, moveToPosition(rows, id, position) ?? []);
+  return Math.max(0, Math.min(Math.trunc(position), rows.length - 1));
+}
+
+/**
+ * Inserts a client. Without a displayOrder it goes last; with one it is moved to that position
+ * and the others are renumbered around it. Holds the order lock, so it cannot interleave with a
+ * move or another create.
+ */
 export async function createClient(data: NewClient): Promise<Client> {
-  const rows = await db.insert(clients).values(data).returning();
-  return rows[0]!;
+  return db.transaction(async (tx) => {
+    await lockClientOrder(tx);
+    const [last] = await tx
+      .select({ next: sql<number>`coalesce(max(${clients.displayOrder}), -1) + 1` })
+      .from(clients);
+    const [row] = await tx
+      .insert(clients)
+      .values({ ...data, displayOrder: Number(last?.next ?? 0) })
+      .returning();
+    if (data.displayOrder === undefined) return row!;
+    return { ...row!, displayOrder: await placeClient(tx, row!.id, data.displayOrder) };
+  });
 }
 
+/**
+ * Updates a client. A displayOrder is a position, like a create's: the client is moved there and
+ * the others renumbered, under the order lock. Without one, a plain update.
+ */
 export async function updateClient(id: string, data: Partial<NewClient>): Promise<Client | null> {
-  const rows = await db
-    .update(clients)
-    .set({ ...data, updatedAt: new Date() })
-    .where(eq(clients.id, id))
-    .returning();
-  return rows[0] ?? null;
+  const { displayOrder, ...fields } = data;
+  if (displayOrder === undefined) {
+    const rows = await db
+      .update(clients)
+      .set({ ...fields, updatedAt: new Date() })
+      .where(eq(clients.id, id))
+      .returning();
+    return rows[0] ?? null;
+  }
+  return db.transaction(async (tx) => {
+    await lockClientOrder(tx);
+    const [row] = await tx
+      .update(clients)
+      .set({ ...fields, updatedAt: new Date() })
+      .where(eq(clients.id, id))
+      .returning();
+    if (!row) return null;
+    return { ...row, displayOrder: await placeClient(tx, id, displayOrder) };
+  });
 }
 
 type OrderedClient = Pick<Client, "id" | "slug" | "status">;
 
 /**
  * Swaps two clients' places in CLIENT_ORDER (the admin's "move up" and "move down" pass the
- * neighbour shown in the table) and renumbers every client (swapAndRenumber), in one transaction.
- *
- * Two admins reordering at once must queue, and the second must work from the order the first
- * wrote. So every client row is locked first, always in id order (one lock order for every
- * request, so they cannot deadlock), and the order is read in a second statement. Under READ
- * COMMITTED a locking SELECT that had to wait returns the rows' newest values but keeps the order
- * it sorted them in before waiting; renumbering from that stale order would undo the other move.
- * A new statement sees everything committed before it. Returns the two clients, or null when
- * either does not exist.
+ * neighbour shown in the table) and renumbers every client (swapAndRenumber), in one transaction
+ * under the order lock, reading the order fresh (lockedClientOrder). Returns the two clients, or
+ * null when either does not exist.
  */
 export async function swapClientOrder(
   id: string,
   otherId: string,
 ): Promise<[OrderedClient, OrderedClient] | null> {
   return db.transaction(async (tx) => {
-    await tx.select({ id: clients.id }).from(clients).orderBy(asc(clients.id)).for("update");
-    const rows = await tx
-      .select({
-        id: clients.id,
-        slug: clients.slug,
-        status: clients.status,
-        displayOrder: clients.displayOrder,
-      })
-      .from(clients)
-      .orderBy(...CLIENT_ORDER);
+    await lockClientOrder(tx);
+    const rows = await lockedClientOrder(tx);
     const writes = swapAndRenumber(rows, id, otherId);
     const first = rows.find((row) => row.id === id);
     const second = rows.find((row) => row.id === otherId);
     if (!writes || !first || !second) return null;
-    for (const write of writes) {
-      await tx
-        .update(clients)
-        // Order is not an edit to the case study, so updated_at (the sitemap's lastModified) stays.
-        .set({ displayOrder: write.displayOrder, updatedAt: sql`${clients.updatedAt}` })
-        .where(eq(clients.id, write.id));
-    }
+    await writeOrder(tx, writes);
     return [first, second];
   });
 }

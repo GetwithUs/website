@@ -14,12 +14,12 @@ const auth = vi.hoisted(() => ({ getAdmin: vi.fn() }));
 vi.mock("@/features/admin/auth", () => auth);
 
 const clients = vi.hoisted(() => ({
+  CASE_STUDY_PAGES: "/(marketing)/clients/[slug]",
   CLIENTS_TAG: "clients",
   createClient: vi.fn(),
   deleteClient: vi.fn(),
   getClientById: vi.fn(),
   isSlugTaken: vi.fn(),
-  nextDisplayOrder: vi.fn(),
   slugify: (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
   swapClientOrder: vi.fn(),
   uniqueSlug: vi.fn(),
@@ -116,7 +116,6 @@ beforeEach(() => {
   clients.updateClient.mockImplementation(async (id, data) => ({ ...existingClient, ...data, id }));
   clients.createClient.mockImplementation(async (data) => ({ id: ID, ...data }));
   clients.uniqueSlug.mockImplementation(async (base: string) => base);
-  clients.nextDisplayOrder.mockResolvedValue(7);
   blog.getPostById.mockResolvedValue(existingPost);
   blog.isSlugTaken.mockResolvedValue(false);
   blog.updatePost.mockImplementation(async (id, data) => ({ ...existingPost, ...data, id }));
@@ -265,15 +264,14 @@ describe("POST /api/v1/clients", () => {
     expect(clients.createClient).toHaveBeenCalledWith(expect.objectContaining({ slug: "acme-2" }));
   });
 
-  it("puts a client sent without a display order last", async () => {
+  it("leaves the place to the service (last) when no display order is sent", async () => {
     const response = await call(clientsRoute.POST, { method: "POST", body: { name: "Acme" } });
     expect(response.status).toBe(201);
-    expect(clients.createClient).toHaveBeenCalledWith(expect.objectContaining({ displayOrder: 7 }));
+    expect(clients.createClient.mock.calls[0]![0].displayOrder).toBeUndefined();
   });
 
-  it("keeps a display order the admin chose", async () => {
+  it("passes a position the admin chose", async () => {
     await call(clientsRoute.POST, { method: "POST", body: { name: "Acme", displayOrder: 0 } });
-    expect(clients.nextDisplayOrder).not.toHaveBeenCalled();
     expect(clients.createClient).toHaveBeenCalledWith(expect.objectContaining({ displayOrder: 0 }));
   });
 
@@ -326,6 +324,8 @@ describe("POST /api/v1/clients/reorder", () => {
     expect(clients.swapClientOrder).toHaveBeenCalledWith(ID, OTHER_ID);
     expect(nextCache.revalidateTag).toHaveBeenCalledWith("clients", { expire: 0 });
     expect(nextCache.revalidatePath).toHaveBeenCalledWith("/clients");
+    // The case study pages are in the (marketing) route group, which the pattern must name.
+    expect(nextCache.revalidatePath).toHaveBeenCalledWith("/(marketing)/clients/[slug]", "page");
   });
 
   it("leaves the public cache alone when both are drafts", async () => {

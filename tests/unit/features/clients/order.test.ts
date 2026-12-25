@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { swapAndRenumber } from "@/features/clients/order";
+import { moveToPosition, swapAndRenumber } from "@/features/clients/order";
 
 /** Applies the writes and returns the ids in the new display order (ties keep list order). */
 function reorder(
@@ -62,5 +62,39 @@ describe("swapAndRenumber", () => {
     const rows = [{ id: "a", displayOrder: 0 }];
     expect(swapAndRenumber(rows, "a", "x")).toBeNull();
     expect(swapAndRenumber(rows, "x", "a")).toBeNull();
+  });
+});
+
+describe("moveToPosition", () => {
+  const numbered = (ids: string[]) => ids.map((id, displayOrder) => ({ id, displayOrder }));
+
+  it("puts a client typed as 0 first instead of tying with the first one", () => {
+    const rows = numbered(["a", "b", "c", "d"]);
+    const writes = moveToPosition(rows, "d", 0)!;
+    expect(reorder(rows, writes)).toEqual(["d", "a", "b", "c"]);
+    expect(writes).toEqual([
+      { id: "d", displayOrder: 0 },
+      { id: "a", displayOrder: 1 },
+      { id: "b", displayOrder: 2 },
+      { id: "c", displayOrder: 3 },
+    ]);
+  });
+
+  it("moves a client down to a middle place and shifts the ones it passes", () => {
+    const rows = numbered(["a", "b", "c", "d"]);
+    expect(reorder(rows, moveToPosition(rows, "a", 2)!)).toEqual(["b", "c", "a", "d"]);
+  });
+
+  it("clamps a number past the end to the last place, and numbers ties from all zeros", () => {
+    const rows = ["a", "b", "c"].map((id) => ({ id, displayOrder: 0 }));
+    const writes = moveToPosition(rows, "a", 99)!;
+    expect(reorder(rows, writes)).toEqual(["b", "c", "a"]);
+    expect(writes).toContainEqual({ id: "a", displayOrder: 2 });
+  });
+
+  it("writes nothing when the client is already in that place, and is null for a missing id", () => {
+    const rows = numbered(["a", "b"]);
+    expect(moveToPosition(rows, "b", 1)).toEqual([]);
+    expect(moveToPosition(rows, "x", 0)).toBeNull();
   });
 });

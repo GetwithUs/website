@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { adminWriteError, isRecordId, isUniqueViolation, slugTaken } from "@/features/admin/api";
 import {
+  CASE_STUDY_PAGES,
   CLIENTS_TAG,
   deleteClient,
   getClientById,
@@ -57,6 +58,8 @@ export const PUT = withHandler<{ id: string }>(async (request, { params, request
     revalidatePath("/clients");
     revalidatePath(`/clients/${existing.slug}`);
     if (client.slug !== existing.slug) revalidatePath(`/clients/${client.slug}`);
+    // A new position renumbers the list, which can change any case study's "Next story".
+    if (data.displayOrder !== undefined) revalidatePath(CASE_STUDY_PAGES, "page");
   }
   // Only now that the row points at the new images are the replaced ones removed, so a failed
   // update never leaves the client linking to deleted files. Cleanup is best effort.

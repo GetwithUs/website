@@ -1,10 +1,10 @@
 import { revalidatePath } from "next/cache";
 import { adminWriteError, insertWithSlug, slugTaken } from "@/features/admin/api";
 import {
+  CASE_STUDY_PAGES,
   CLIENTS_TAG,
   createClient,
   isSlugTaken,
-  nextDisplayOrder,
   slugify,
   uniqueSlug,
 } from "@/features/clients/service";
@@ -15,7 +15,7 @@ import { expireTag, touchesPublicSite } from "@/lib/revalidate";
 /**
  * POST /api/v1/clients: admin only. Public reads go through the cached service. A slug the admin
  * chose is kept as is (409 when another client has it); without one, a free slug is made from
- * the name. Without a displayOrder the client goes last.
+ * the name. Without a displayOrder the client goes last; with one it goes to that position.
  */
 export const POST = withHandler(async (request, { requestId }) => {
   const denied = await adminWriteError(request);
@@ -26,7 +26,6 @@ export const POST = withHandler(async (request, { requestId }) => {
   const data = body.data;
 
   if (data.slug && (await isSlugTaken(data.slug))) return fail(slugTaken("client"), requestId);
-  const displayOrder = data.displayOrder ?? (await nextDisplayOrder());
 
   const created = await insertWithSlug(
     "client",
@@ -36,7 +35,6 @@ export const POST = withHandler(async (request, { requestId }) => {
       createClient({
         ...data,
         slug,
-        displayOrder,
         industry: data.industry ?? "",
         tagline: data.tagline ?? "",
         servicesDelivered: data.servicesDelivered ?? [],
@@ -51,11 +49,13 @@ export const POST = withHandler(async (request, { requestId }) => {
   if (!created.ok) return fail(created.error, requestId);
   const client = created.data;
 
-  // A new draft changes nothing public.
+  // A new draft changes nothing public. A published one changes the lists and the "Next story"
+  // link of the client before it.
   if (touchesPublicSite(null, client.status)) {
     expireTag(CLIENTS_TAG);
     revalidatePath("/");
     revalidatePath("/clients");
+    revalidatePath(CASE_STUDY_PAGES, "page");
   }
   return ok({ client }, { status: 201 });
 });

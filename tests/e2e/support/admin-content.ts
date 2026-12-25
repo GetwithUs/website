@@ -43,26 +43,48 @@ export async function clientOrder(namePrefix: string): Promise<string[]> {
 }
 
 /**
- * Locks one client row from a separate connection until the returned function is called, so
- * requests that need that row queue behind it in a known order.
+ * Runs a statement in a transaction on a separate connection and keeps the transaction open (its
+ * locks held) until the returned function is called, then rolls it back. Requests that need what
+ * it holds queue behind it in a known order.
  */
-export async function holdClientLock(id: string): Promise<() => Promise<void>> {
+async function holdOpen(
+  statement: (tx: postgres.TransactionSql) => Promise<unknown>,
+): Promise<() => Promise<void>> {
   const holder = postgres(databaseUrl, { max: 1, onnotice: () => undefined });
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
-  let locked!: () => void;
-  const isLocked = new Promise<void>((resolve) => (locked = resolve));
-  const done = holder.begin(async (tx) => {
-    await tx`select id from clients where id = ${id} for update`;
-    locked();
-    await released;
-  });
-  await isLocked;
+  let held!: () => void;
+  const isHeld = new Promise<void>((resolve) => (held = resolve));
+  const done = holder
+    .begin(async (tx) => {
+      await statement(tx);
+      held();
+      await released;
+      throw new Error("roll back");
+    })
+    .catch(() => undefined);
+  await isHeld;
   return async () => {
     release();
     await done;
     await holder.end();
   };
+}
+
+/** Locks one client row until released. */
+export function holdClientLock(id: string): Promise<() => Promise<void>> {
+  return holdOpen((tx) => tx`select id from clients where id = ${id} for update`);
+}
+
+/**
+ * Inserts (without committing) a client with this slug until released, so a create with the same
+ * slug waits on the slug's unique index, in the middle of its transaction.
+ */
+export function holdClientSlug(slug: string): Promise<() => Promise<void>> {
+  return holdOpen(
+    (tx) => tx`insert into clients (name, slug, industry, tagline)
+      values ('E2E slug holder', ${slug}, 'Retail', 'Held for a test.')`,
+  );
 }
 
 /** Waits until at least this many queries in the test database are waiting for a lock. */
