@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Star } from "lucide-react";
@@ -9,6 +9,10 @@ import { errorSummary } from "@/components/admin/form-errors";
 import type { ClientView } from "@/features/clients/types";
 import { apiRequest } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
+
+type Direction = "up" | "down";
+
+const moveButtonId = (clientId: string, direction: Direction) => `move-${clientId}-${direction}`;
 
 type AdminClientsTableProps = {
   clients: ClientView[];
@@ -31,9 +35,27 @@ export default function AdminClientsTable({
   const [search, setSearch] = useState(initialQ);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
-  // A move is disabled until the list shows its result, so the next move swaps the right rows.
+  // Moves are ignored until the list shows the last one's result, so the next move swaps the right
+  // rows. The buttons say so with aria-disabled rather than disabled: a disabled button loses
+  // focus, which would drop a keyboard user back to the top of the page.
   const [reordering, setReordering] = useState(false);
   const [refreshing, startRefresh] = useTransition();
+  const busy = reordering || refreshing;
+  // The moved row's button to focus once the list has re-rendered in its new order.
+  const focusAfterMove = useRef<{ id: string; direction: Direction } | null>(null);
+
+  useEffect(() => {
+    const target = focusAfterMove.current;
+    if (!target || refreshing) return;
+    focusAfterMove.current = null;
+    const same = document.getElementById(moveButtonId(target.id, target.direction));
+    const other = document.getElementById(
+      moveButtonId(target.id, target.direction === "up" ? "down" : "up"),
+    );
+    // At the top (or bottom) that button is now disabled, so the row's other one takes focus.
+    const button = same instanceof HTMLButtonElement && !same.disabled ? same : other;
+    button?.focus();
+  }, [clients, refreshing]);
 
   function navigate(params: Record<string, string | undefined>) {
     const sp = new URLSearchParams();
@@ -80,8 +102,12 @@ export default function AdminClientsTable({
   }
 
   /** Swaps the client with the row shown above or below it; the public site uses the same order. */
-  async function handleReorder(client: ClientView, neighbour: ClientView | undefined) {
-    if (!neighbour) return;
+  async function handleReorder(
+    client: ClientView,
+    neighbour: ClientView | undefined,
+    direction: Direction,
+  ) {
+    if (!neighbour || busy) return;
     setReordering(true);
     const result = await apiRequest("/api/v1/clients/reorder", {
       method: "POST",
@@ -92,6 +118,7 @@ export default function AdminClientsTable({
       toast.error(`Could not reorder. ${errorSummary(result.error)}`);
       return;
     }
+    focusAfterMove.current = { id: client.id, direction };
     startRefresh(() => router.refresh());
   }
 
@@ -173,18 +200,22 @@ export default function AdminClientsTable({
                     <div className="flex flex-col gap-0.5">
                       <button
                         type="button"
-                        onClick={() => handleReorder(client, clients[i - 1])}
-                        disabled={i === 0 || reordering || refreshing}
-                        className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30"
+                        id={moveButtonId(client.id, "up")}
+                        onClick={() => handleReorder(client, clients[i - 1], "up")}
+                        disabled={i === 0}
+                        aria-disabled={busy || undefined}
+                        className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30 aria-disabled:cursor-wait aria-disabled:opacity-60"
                         aria-label={`Move ${client.name} up`}
                       >
                         ▲
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleReorder(client, clients[i + 1])}
-                        disabled={i === clients.length - 1 || reordering || refreshing}
-                        className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30"
+                        id={moveButtonId(client.id, "down")}
+                        onClick={() => handleReorder(client, clients[i + 1], "down")}
+                        disabled={i === clients.length - 1}
+                        aria-disabled={busy || undefined}
+                        className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30 aria-disabled:cursor-wait aria-disabled:opacity-60"
                         aria-label={`Move ${client.name} down`}
                       >
                         ▼
