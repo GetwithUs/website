@@ -6,12 +6,13 @@ import { useEffect, useState } from "react";
 const INTENT = ["scroll", "wheel", "pointermove", "pointerdown", "keydown", "touchstart"] as const;
 
 /**
- * Phones and tablets: narrower than 768 px or touch first (the same line
- * useQuality draws for "mobile"). They keep the still drawings for good:
- * three.js alone is about 180 KB gzipped, and starting a scene cost phones
- * over a second of busy main thread for a decorative picture.
+ * Phones and tablets: narrower than 48rem (768 px) or touch first, written
+ * exactly as Tailwind's max-md and pointer-coarse variants compile, which
+ * ClientsScene3D uses for the same line in CSS. They keep the still drawings
+ * for good: three.js alone is about 180 KB gzipped, and starting a scene cost
+ * phones over a second of busy main thread for a decorative picture.
  */
-const STILL_ONLY_QUERY = "(max-width: 767px), (pointer: coarse)";
+const STILL_ONLY_QUERY = "not all and (min-width: 48rem), (pointer: coarse)";
 
 /**
  * True from the visitor's first scroll, pointer move or press, touch, or key

@@ -159,15 +159,24 @@ export default function ClientsScene3D({
     }
   }, [intent, near, canRender3D]);
 
+  const shouldRender = canRender3D === true && clients.length > 0;
+
+  // The cards' height only matters for the switch; after a resize the box fits the ring again.
+  useEffect(() => {
+    if (!shouldRender || !cardsBoxHeight) return;
+    const forget = () => setCardsBoxHeight(0);
+    window.addEventListener("resize", forget, { once: true });
+    return () => window.removeEventListener("resize", forget);
+  }, [shouldRender, cardsBoxHeight]);
+
   const height = size === "large" ? "h-[520px]" : "h-[380px]";
   // Until the ring is live the cards set the height: at least the ring's height on desktops,
   // and their own on phones and tablets, which never get the ring (STILL_ONLY_QUERY in
-  // useSceneIntent, here in CSS). The ring then keeps the taller of its own height and the
-  // cards' box (the canvas fills its box), so the page below never moves when it comes in.
+  // useSceneIntent, here in CSS). The ring then sits at its own size, centred in a box that
+  // keeps the cards' height when they were taller, so the page below never moves when it
+  // comes in and the ring is never stretched (its canvas fills its own box).
   const cardsHeight = `grid place-items-center ${size === "large" ? "min-h-[520px]" : "min-h-[380px]"} max-md:min-h-0 pointer-coarse:min-h-0`;
   const active = onScreen && !reduce;
-
-  const shouldRender = canRender3D === true && clients.length > 0;
 
   // Too few clients for a ring: the cards, at their own height, and three.js is never loaded.
   if (clients.length < MIN_RING_CLIENTS) return <SceneFallback clients={clients} />;
@@ -186,7 +195,7 @@ export default function ClientsScene3D({
       {/* 3D scene or fallback */}
       <div
         ref={wrapperRef}
-        className={`${shouldRender ? height : cardsHeight} w-full overflow-hidden rounded-card`}
+        className={`${shouldRender ? "grid place-items-center" : cardsHeight} w-full overflow-hidden rounded-card`}
         aria-hidden="true"
         style={{
           touchAction: "pan-y",
@@ -194,15 +203,17 @@ export default function ClientsScene3D({
         }}
       >
         {shouldRender ? (
-          <SceneErrorBoundary>
-            <ClientsRing
-              clients={clients}
-              size={size}
-              active={active}
-              still={reduce}
-              onContextLost={() => setCanRender3D(false)}
-            />
-          </SceneErrorBoundary>
+          <div className={`${height} w-full`}>
+            <SceneErrorBoundary>
+              <ClientsRing
+                clients={clients}
+                size={size}
+                active={active}
+                still={reduce}
+                onContextLost={() => setCanRender3D(false)}
+              />
+            </SceneErrorBoundary>
+          </div>
         ) : (
           /* The cards until the ring is live, and for good without WebGL or on phones */
           <SceneFallback clients={clients} hidden />
