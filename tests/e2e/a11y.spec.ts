@@ -45,7 +45,14 @@ for (const theme of ["light", "dark"] as const) {
         }
         window.scrollTo(0, 0);
       });
-      await expect(page.locator('.reveal[data-enter="waiting"]')).toHaveCount(0);
+      // A block whose section hydrated after that pass is still waiting below the fold: scroll
+      // each one into view until none is left, then go back to the top.
+      const waiting = page.locator('.reveal[data-enter="waiting"]');
+      await expect(async () => {
+        for (const block of await waiting.all()) await block.scrollIntoViewIfNeeded();
+        await expect(waiting).toHaveCount(0, { timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(1200);
       const results = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
