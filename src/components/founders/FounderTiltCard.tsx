@@ -123,6 +123,8 @@ export default function FounderTiltCard({
     card.style.setProperty("--card-opacity", "0");
     card.style.setProperty("--card-translateY", "46px");
     card.style.setProperty("--card-rotateX", "26deg");
+    // Marks the card as waiting, like Reveal and RevealText, so tests can tell it hasn't entered.
+    card.dataset.reveal = "waiting";
 
     const delay = index * 120; // stagger
 
@@ -130,6 +132,7 @@ export default function FounderTiltCard({
       ([entry]) => {
         if (!entry.isIntersecting || entered.current) return;
         entered.current = true;
+        card.dataset.reveal = "shown";
         observer.disconnect();
         setTimeout(() => {
           card.style.setProperty("--card-opacity", "1");
@@ -137,7 +140,9 @@ export default function FounderTiltCard({
           card.style.setProperty("--card-rotateX", "0deg");
         }, delay);
       },
-      { rootMargin: "0px 0px -6% 0px" },
+      // As in Reveal: the huge top margin counts a card already above the screen as entered, so
+      // a fast scroll past it between two frames can't leave it invisible above the reader.
+      { rootMargin: "100000px 0px -6% 0px" },
     );
     observer.observe(card);
     return () => observer.disconnect();

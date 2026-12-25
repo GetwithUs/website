@@ -7,8 +7,8 @@ import { expect, test } from "./support/test";
 // test at a time (see playwright.config.ts and .github/workflows/ci.yml).
 test.describe.configure({ mode: "parallel" });
 
-/** Reveal blocks and RevealText headings that have not entered yet (hidden until they do). */
-const WAITING = '.reveal[data-enter="waiting"], .reveal-text[data-reveal="waiting"]';
+/** Reveal blocks, RevealText headings and founder cards that have not entered yet (hidden). */
+const WAITING = '.reveal[data-enter="waiting"], [data-reveal="waiting"]';
 
 const PAGES = [
   "/",
