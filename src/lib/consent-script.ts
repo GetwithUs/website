@@ -14,8 +14,12 @@
  * While the banner is up and before React has hydrated it, the script also
  * catches a tap on Accept or Decline: it keeps the choice for the analytics
  * client (takeEarlyClick), sets data-consent to "chosen" so the banner hides at
- * once, and sends nothing. Once the banner has hydrated (CONSENT_READY_ATTRIBUTE)
- * React handles the buttons and the script ignores them.
+ * once, and sends nothing. It listens on window in the capture phase, ahead of
+ * React's own listener on the document: while React is still hydrating, a click
+ * on a part it cannot hydrate yet is stopped there and never replayed, so a
+ * later listener would never see it. Once the banner has hydrated
+ * (CONSENT_READY_ATTRIBUTE) React handles the buttons and the script ignores
+ * them.
  *
  * PostHog stays the record of the choice and is still loaded after the page;
  * src/lib/analytics.ts takes over from this attribute.
@@ -36,9 +40,11 @@ export type StoredConsent = "ask" | "granted" | "denied";
 /**
  * Where PostHog keeps the choice (posthog-js consent.ts, the default
  * opt_out_capturing_persistence_type): localStorage, "1" for yes and "0" for
- * no, under the opt-out prefix and the project key. If a future posthog-js
- * stored it elsewhere, a returning visitor would see the banner until PostHog
- * loads and closes it; nothing would be tracked differently.
+ * no, under the opt-out prefix and the project key. Both the <head> script
+ * (reading it) and storeDecline (writing an early Decline before PostHog
+ * starts) depend on it, so tests/e2e/posthog-consent-key.spec.ts checks it
+ * against the real posthog-js build: a posthog-js update that moved the key
+ * would fail there instead of silently letting another tab's Accept win.
  */
 export const consentStorageKey = (projectKey: string) => `__ph_opt_in_out_${projectKey}`;
 
@@ -54,7 +60,7 @@ export function consentScript(projectKey: string): string {
   const choiceAttribute = JSON.stringify(CONSENT_CHOICE_ATTRIBUTE);
   const ready = JSON.stringify(CONSENT_READY_ATTRIBUTE);
   const early = JSON.stringify(EARLY_CLICK_KEY);
-  return `(function(){try{var n=navigator,h=document.documentElement,y=[true,"true",1,"1","yes"],o=["false",0,"0","no",false],s=null,i,c;var d=[n.doNotTrack,n.msDoNotTrack,window.doNotTrack,n.globalPrivacyControl];for(i=0;i<d.length;i++){if(y.indexOf(d[i])>-1)return}try{s=localStorage.getItem(${key})}catch(e){}if(s===null){var m=document.cookie.split("; ");for(i=0;i<m.length;i++){if(m[i].indexOf(${key}+"=")===0)s=decodeURIComponent(m[i].slice(${key}.length+1))}}c=y.indexOf(s)>-1?"granted":o.indexOf(s)>-1?"denied":"ask";h.setAttribute(${attribute},c);if(c==="ask")document.addEventListener("click",function(e){var t=e.target,b=t&&t.closest?t.closest(${choice}):null;if(!b||h.hasAttribute(${ready}))return;window[${early}]=b.getAttribute(${choiceAttribute});h.setAttribute(${attribute},"chosen")})}catch(e){}})()`;
+  return `(function(){try{var n=navigator,h=document.documentElement,y=[true,"true",1,"1","yes"],o=["false",0,"0","no",false],s=null,i,c;var d=[n.doNotTrack,n.msDoNotTrack,window.doNotTrack,n.globalPrivacyControl];for(i=0;i<d.length;i++){if(y.indexOf(d[i])>-1)return}try{s=localStorage.getItem(${key})}catch(e){}if(s===null){var m=document.cookie.split("; ");for(i=0;i<m.length;i++){if(m[i].indexOf(${key}+"=")===0)s=decodeURIComponent(m[i].slice(${key}.length+1))}}c=y.indexOf(s)>-1?"granted":o.indexOf(s)>-1?"denied":"ask";h.setAttribute(${attribute},c);if(c==="ask")window.addEventListener("click",function(e){var t=e.target,b=t&&t.closest?t.closest(${choice}):null;if(!b||h.hasAttribute(${ready}))return;window[${early}]=b.getAttribute(${choiceAttribute});h.setAttribute(${attribute},"chosen")},true)}catch(e){}})()`;
 }
 
 /** The choice the script found, read back by the analytics client (null when it set none). */

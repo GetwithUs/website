@@ -14,6 +14,8 @@ type ClickTarget = {
   closest: (selector: string) => { getAttribute: (name: string) => string } | null;
 };
 let clickHandler: ((event: { target: ClickTarget }) => void) | null = null;
+/** The third argument the click listener was added with (true: the capture phase). */
+let clickCapture: unknown;
 let browserWindow: Record<string, unknown> = {};
 let attributes = new Map<string, string>();
 
@@ -41,16 +43,21 @@ function runScript({
 }): string | null {
   attributes = new Map<string, string>();
   clickHandler = null;
-  browserWindow = {};
+  clickCapture = undefined;
+  // On window, not the document: React stops some clicks at the document while it hydrates.
+  browserWindow = {
+    addEventListener: (name: string, handler: typeof clickHandler, capture: unknown) => {
+      if (name !== "click") return;
+      clickHandler = handler;
+      clickCapture = capture;
+    },
+  };
   const documentElement = {
     setAttribute: (name: string, value: string) => attributes.set(name, value),
     getAttribute: (name: string) => attributes.get(name) ?? null,
     hasAttribute: (name: string) => attributes.has(name),
   };
-  const addEventListener = (name: string, handler: typeof clickHandler) => {
-    if (name === "click") clickHandler = handler;
-  };
-  vi.stubGlobal("document", { cookie, documentElement, addEventListener });
+  vi.stubGlobal("document", { cookie, documentElement });
   vi.stubGlobal("navigator", navigatorValues);
   vi.stubGlobal("window", browserWindow);
   vi.stubGlobal("localStorage", {
@@ -96,6 +103,8 @@ describe("consent script", () => {
 
   it("catches a tap on Accept or Decline before hydration, hides the banner, and sends nothing", () => {
     expect(runScript({})).toBe("ask");
+    // In the capture phase on window, so it runs before React's listener on the document.
+    expect(clickCapture).toBe(true);
     tap(null);
     expect(attributes.get(CONSENT_ATTRIBUTE)).toBe("ask");
     tap("decline");

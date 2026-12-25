@@ -525,10 +525,21 @@ describe("analytics", () => {
     expect(posthog.init).not.toHaveBeenCalled();
   });
 
-  it("counts the same tap once when it arrives twice", async () => {
+  it("counts a tap once when both React and the <head> script report it", async () => {
+    // A tap during hydration can reach the banner's onClick and the <head> script's listener.
+    storedChoice = "ask";
     const analytics = await startFresh();
+    browserWindow.__gwConsentChoice = "decline";
+    analytics.chooseConsent(false);
+    analytics.pickUpEarlyClick();
+    expect(posthog.opt_out_capturing).toHaveBeenCalledTimes(1);
+    expect(posthog.set_config).toHaveBeenCalledTimes(1);
+
+    // An Accept reported twice also opts in once.
+    analytics.openConsentSettings();
+    browserWindow.__gwConsentChoice = "accept";
     analytics.chooseConsent(true);
-    analytics.chooseConsent(true);
+    analytics.pickUpEarlyClick();
     await vi.waitFor(() => expect(posthog.opt_in_capturing).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(posthog.opt_in_capturing).toHaveBeenCalledTimes(1);
