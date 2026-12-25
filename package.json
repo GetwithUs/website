@@ -47,7 +47,7 @@
     "nodemailer": "^10.3.1",
     "postgres": "3.4.9",
     "posthog-js": "1.447.3",
-    "radix-ui": "1.8.1",
+    "radix-ui": "1.9.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-hook-form": "7.93.0",
