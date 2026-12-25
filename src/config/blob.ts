@@ -1,16 +1,40 @@
+import { env } from "./env";
+
 /**
- * The Vercel Blob store that holds the images uploaded in the admin: blog covers and
- * inline images, client logos and covers. No `@/` imports: next.config.ts loads this file
- * for the image optimizer's allowed hosts and the Content-Security-Policy.
+ * Which Vercel Blob stores this site trusts for images uploaded in the admin (blog covers and
+ * inline images, client logos and covers). No `@/` imports: next.config.ts loads this file for
+ * the image optimizer's allowed hosts and the Content-Security-Policy.
  *
- * Only this store, and only the folders the upload routes write to, are trusted. Any
- * *.public.blob.vercel-storage.com would let anyone's store through the image optimizer,
- * on this site's image quota.
- *
- * The host is not a secret: it is in every image URL on the site. If the store is ever
- * replaced, change it here (uploads made after that go to the new store's host).
+ * Only these stores, and only the folders the upload routes write to, are trusted. Any
+ * *.public.blob.vercel-storage.com would let anyone's store through the image optimizer, on
+ * this site's image quota.
+ */
+
+/**
+ * The production store. Always trusted, so live images never depend on a build-time setting.
+ * Not a secret: it is in every image URL on the site.
  */
 export const BLOB_STORE_HOST = "vufcqpv6lh1padyx.public.blob.vercel-storage.com";
+
+/**
+ * The store a read-write token belongs to. The token is "vercel_blob_rw_<storeId>_<secret>",
+ * and @vercel/blob builds public URLs as https://<storeId>.public.blob.vercel-storage.com/...
+ * (constructBlobUrl), so the host follows from the token without a separate setting.
+ */
+export function blobHostFromToken(token: string | undefined): string | null {
+  const storeId = token?.split("_")[3];
+  return storeId && /^[a-z0-9]+$/i.test(storeId)
+    ? `${storeId.toLowerCase()}.public.blob.vercel-storage.com`
+    : null;
+}
+
+/**
+ * The trusted stores: production, plus the store of the configured token when that is another
+ * one (a separate development store), so local uploads work without the production token.
+ */
+export const BLOB_STORE_HOSTS: readonly string[] = [
+  ...new Set([BLOB_STORE_HOST, blobHostFromToken(env.BLOB_READ_WRITE_TOKEN) ?? BLOB_STORE_HOST]),
+];
 
 /** The folders the upload routes write to, one per feature. */
 export const BLOB_FOLDERS = ["blog", "clients"] as const;
@@ -18,8 +42,8 @@ export const BLOB_FOLDERS = ["blog", "clients"] as const;
 export type BlobFolder = (typeof BLOB_FOLDERS)[number];
 
 /**
- * True for an https URL of a file in this site's Blob store, in the given folder (or in any
- * of the upload folders when none is given). Nothing else is ever rendered or saved.
+ * True for an https URL of a file in a trusted Blob store, in the given folder (or in any of
+ * the upload folders when none is given). Nothing else is ever rendered or saved.
  */
 export function isSiteBlobUrl(url: string, folder?: BlobFolder): boolean {
   let parsed: URL;
@@ -28,7 +52,7 @@ export function isSiteBlobUrl(url: string, folder?: BlobFolder): boolean {
   } catch {
     return false;
   }
-  if (parsed.protocol !== "https:" || parsed.hostname !== BLOB_STORE_HOST) return false;
+  if (parsed.protocol !== "https:" || !BLOB_STORE_HOSTS.includes(parsed.hostname)) return false;
   if (parsed.port !== "" || parsed.username !== "" || parsed.password !== "") return false;
   const folders = folder ? [folder] : BLOB_FOLDERS;
   // The URL parser has already resolved any "/../", so the folder check can't be walked out of.

@@ -78,7 +78,14 @@ describe("proxy", () => {
         expect(runs(`${base}${suffix}`), `${base}${suffix}`).toBe(true);
       }
     }
-    for (const path of [ANALYTICS_PATH, `${ANALYTICS_PATH}/e/`, `${ANALYTICS_PATH}/static/x.js`]) {
+    for (const path of [
+      ANALYTICS_PATH,
+      `${ANALYTICS_PATH}/e/`,
+      `${ANALYTICS_PATH}/static/x.js`,
+      // Vercel also forwards these RSC spellings of the analytics path to PostHog.
+      `${ANALYTICS_PATH}.rsc`,
+      `${ANALYTICS_PATH}.segments/_tree.segment.rsc`,
+    ]) {
       expect(runs(path), path).toBe(true);
     }
   });

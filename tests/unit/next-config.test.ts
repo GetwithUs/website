@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
+import { ANALYTICS_PATH } from "@/config/analytics";
 import { BLOB_STORE_HOST } from "@/config/blob";
 import { DEMOS_PATH } from "@/config/demos";
 // next.config.ts sits at the repository root, outside src/, so the @/ alias cannot reach it.
@@ -97,6 +98,20 @@ function onVercel(rules: Rule[], path: string, headers: Record<string, string> =
   }
   return undefined;
 }
+
+// src/proxy.ts strips cookies only from paths its matcher runs for, and proxy.test.ts checks that
+// the matcher covers the demos and analytics paths. A rewrite anywhere else would forward this
+// site's cookies unchecked, so adding one must also extend the matcher (and this list).
+describe("rewrites", () => {
+  it("forward only the demos and analytics paths, which the proxy strips cookies from", async () => {
+    for (const rule of await rewrites()) {
+      expect(
+        [DEMOS_PATH, ANALYTICS_PATH].some((base) => rule.source.startsWith(base)),
+        rule.source,
+      ).toBe(true);
+    }
+  });
+});
 
 describe("demo website rewrites", () => {
   const rsc = { rsc: "1" };

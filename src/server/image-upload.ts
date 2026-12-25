@@ -1,6 +1,6 @@
-import { put } from "@vercel/blob";
+import { del, put } from "@vercel/blob";
 import { NextResponse } from "next/server";
-import type { BlobFolder } from "@/config/blob";
+import { type BlobFolder, isSiteBlobUrl } from "@/config/blob";
 import { env } from "@/config/env";
 import { getAdmin } from "@/features/admin/auth";
 import { logger } from "@/lib/logger";
@@ -70,14 +70,25 @@ export async function uploadImage(request: Request, folder: BlobFolder): Promise
   const type = sniffImageType(bytes);
   if (!type) return error("Only JPEG, PNG and WebP images are allowed", 415);
 
+  let url: string;
   try {
     const blob = await put(`${folder}/${crypto.randomUUID()}.${type.ext}`, file, {
       access: "public",
       contentType: type.contentType,
     });
-    return NextResponse.json({ url: blob.url });
+    url = blob.url;
   } catch (cause) {
     logger.error("Upload: Blob store rejected the file", { folder, error: cause });
     return error("Could not store the image. Try again in a minute.", 502);
   }
+
+  // The token decides which store the file lands in. If that store isn't a trusted one
+  // (src/config/blob.ts), the image could never be saved or shown, so remove it and say why
+  // instead of letting the admin save fail later with a misleading message.
+  if (!isSiteBlobUrl(url, folder)) {
+    logger.error("Upload: the token writes to a store this site does not trust", { folder });
+    await del(url).catch(() => undefined);
+    return error("The image store is not set up for this site. Check BLOB_READ_WRITE_TOKEN.", 500);
+  }
+  return NextResponse.json({ url });
 }

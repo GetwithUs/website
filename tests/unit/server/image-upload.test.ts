@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as EnvModule from "@/config/env";
 
 const put = vi.hoisted(() => vi.fn());
+const del = vi.hoisted(() => vi.fn(async () => undefined));
 const getAdmin = vi.hoisted(() => vi.fn());
 const blobToken = vi.hoisted(() => ({
   value: "vercel_blob_rw_teststore_secret" as string | undefined,
 }));
 
-vi.mock("@vercel/blob", () => ({ put }));
+vi.mock("@vercel/blob", () => ({ del, put }));
 vi.mock("@/features/admin/auth", () => ({ getAdmin }));
 vi.mock("@/config/env", async (importOriginal) => {
   const { env } = await importOriginal<typeof EnvModule>();
@@ -20,6 +21,9 @@ vi.mock("@/config/env", async (importOriginal) => {
 });
 
 const { sniffImageType, uploadImage } = await import("@/server/image-upload");
+
+// The store the mocked token belongs to ("vercel_blob_rw_teststore_..."), trusted next to production.
+const TOKEN_STORE = "teststore.public.blob.vercel-storage.com";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
 const JPEG = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10];
@@ -40,6 +44,7 @@ function upload(bytes: number[], type: string, origin: string | null = "http://l
 
 afterEach(() => {
   put.mockReset();
+  del.mockClear();
   getAdmin.mockReset();
   blobToken.value = "vercel_blob_rw_teststore_secret";
 });
@@ -63,12 +68,12 @@ describe("sniffImageType", () => {
 describe("uploadImage", () => {
   it("stores the file under the folder with the type its bytes show, not the one sent", async () => {
     getAdmin.mockResolvedValue({ email: "admin@example.com", name: null });
-    put.mockResolvedValue({ url: "https://store.public.blob.vercel-storage.com/blog/x.png" });
+    put.mockResolvedValue({ url: `https://${TOKEN_STORE}/blog/x.png` });
 
     const response = await uploadImage(upload(PNG, "image/svg+xml"), "blog");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      url: "https://store.public.blob.vercel-storage.com/blog/x.png",
+      url: `https://${TOKEN_STORE}/blog/x.png`,
     });
     const [name, , options] = put.mock.calls[0] as [string, unknown, { contentType: string }];
     expect(name).toMatch(/^blog\/[0-9a-f-]{36}\.png$/);
@@ -108,6 +113,38 @@ describe("uploadImage", () => {
     const session = await uploadImage(upload(JPEG, "image/jpeg"), "blog");
     expect(session.status).toBe(503);
     expect(session.headers.get("content-type")).toContain("application/json");
+  });
+
+  it("removes the file and says so when the token writes to a store this site doesn't trust", async () => {
+    getAdmin.mockResolvedValue({ email: "admin@example.com", name: null });
+    put.mockResolvedValue({ url: "https://elsewhere.public.blob.vercel-storage.com/blog/x.png" });
+    const response = await uploadImage(upload(PNG, "image/png"), "blog");
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: "The image store is not set up for this site. Check BLOB_READ_WRITE_TOKEN.",
+    });
+    expect(del).toHaveBeenCalledWith("https://elsewhere.public.blob.vercel-storage.com/blog/x.png");
+  });
+
+  it("refuses empty files and files over 4 MB, before storing anything", async () => {
+    getAdmin.mockResolvedValue({ email: "admin@example.com", name: null });
+    expect((await uploadImage(upload([], "image/png"), "blog")).status).toBe(400);
+
+    const big = [...PNG, ...new Array<number>(4 * 1024 * 1024).fill(0)];
+    const tooBig = await uploadImage(upload(big, "image/png"), "blog");
+    expect(tooBig.status).toBe(413);
+    expect(await tooBig.json()).toEqual({ error: "Image must be 4 MB or smaller" });
+
+    // A declared body far over the limit is refused before the body is read.
+    const declared = new Request("http://localhost:3000/api/v1/blog/upload", {
+      method: "POST",
+      headers: { origin: "http://localhost:3000", "content-length": String(50 * 1024 * 1024) },
+      body: "x",
+    });
+    const formData = vi.spyOn(declared, "formData");
+    expect((await uploadImage(declared, "blog")).status).toBe(413);
+    expect(formData).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
   });
 
   it("says so when the Blob store isn't configured", async () => {

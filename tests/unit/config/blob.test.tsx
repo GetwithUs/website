@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { BLOB_STORE_HOST, isSiteBlobUrl } from "@/config/blob";
+import Markdown from "@/components/blog/Markdown";
+import { BLOB_STORE_HOST, BLOB_STORE_HOSTS, blobHostFromToken, isSiteBlobUrl } from "@/config/blob";
 import { isBlogBlobUrl } from "@/features/blog/blob";
 import { isClientBlobUrl } from "@/features/clients/blob";
 import { clientWriteSchema } from "@/features/clients/schema";
+import { render } from "../components/render";
 
 const ours = (path: string) => `https://${BLOB_STORE_HOST}${path}`;
 
@@ -55,5 +57,35 @@ describe("client logo and cover", () => {
       expect(clientWriteSchema.safeParse({ logoUrl: url }).success, url).toBe(false);
       expect(clientWriteSchema.safeParse({ coverImageUrl: url }).success, url).toBe(false);
     }
+  });
+});
+
+describe("blobHostFromToken", () => {
+  it("finds the store a read-write token belongs to, as @vercel/blob builds its URLs", () => {
+    expect(blobHostFromToken("vercel_blob_rw_AbC123xyz_secretPart")).toBe(
+      "abc123xyz.public.blob.vercel-storage.com",
+    );
+  });
+
+  it("returns nothing for a missing or malformed token", () => {
+    expect(blobHostFromToken(undefined)).toBeNull();
+    expect(blobHostFromToken("")).toBeNull();
+    expect(blobHostFromToken("not-a-token")).toBeNull();
+    expect(blobHostFromToken("vercel_blob_rw_bad.host_secret")).toBeNull();
+  });
+
+  it("trusts only the production store when no token is set", () => {
+    expect(BLOB_STORE_HOSTS).toEqual([BLOB_STORE_HOST]);
+  });
+});
+
+describe("Markdown images", () => {
+  const image = (src: string) => render(<Markdown content={`![picture](${src})`} />);
+
+  it("are shown from either upload folder of a trusted store, and from nowhere else", () => {
+    expect(image(ours("/blog/a.png"))).toContain("<img");
+    expect(image(ours("/clients/b.png"))).toContain("<img");
+    expect(image(ours("/other/c.png"))).not.toContain("<img");
+    expect(image("https://example.com/d.png")).not.toContain("<img");
   });
 });

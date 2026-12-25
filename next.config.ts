@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 import { ANALYTICS_PATH, posthogHosts } from "./src/config/analytics";
-import { BLOB_FOLDERS, BLOB_STORE_HOST } from "./src/config/blob";
+import { BLOB_FOLDERS, BLOB_STORE_HOSTS } from "./src/config/blob";
 import { DEFAULT_DEMOS_ORIGIN, DEMOS_PATH } from "./src/config/demos";
 import { env } from "./src/config/env";
 import { flags } from "./src/config/flags";
@@ -11,8 +11,11 @@ const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 const CANONICAL = new URL(siteContent.url);
 /** The demos app (see src/config/demos.ts, including the warning about this address). */
 const DEMOS_ORIGIN = env.DEMOS_ORIGIN ?? DEFAULT_DEMOS_ORIGIN;
-/** The upload folders of this site's own Blob store, the only remote images (src/config/blob.ts). */
-const BLOB_SOURCES = BLOB_FOLDERS.map((folder) => `https://${BLOB_STORE_HOST}/${folder}/`);
+/** The upload folders of the trusted Blob stores, the only remote images (src/config/blob.ts). */
+const BLOB_LOCATIONS = BLOB_STORE_HOSTS.flatMap((hostname) =>
+  BLOB_FOLDERS.map((folder) => ({ hostname, folder })),
+);
+const BLOB_SOURCES = BLOB_LOCATIONS.map(({ hostname, folder }) => `https://${hostname}/${folder}/`);
 
 /**
  * One static Content-Security-Policy for every route. A per-request nonce would
@@ -67,11 +70,11 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   poweredByHeader: false,
   images: {
-    // Only this site's Blob store and its upload folders, so the optimizer can't be used to
+    // Only the trusted Blob stores and their upload folders, so the optimizer can't be used to
     // fetch and resize images from anyone else's store on this site's image quota.
-    remotePatterns: BLOB_FOLDERS.map((folder) => ({
+    remotePatterns: BLOB_LOCATIONS.map(({ hostname, folder }) => ({
       protocol: "https" as const,
-      hostname: BLOB_STORE_HOST,
+      hostname,
       pathname: `/${folder}/**`,
     })),
   },
