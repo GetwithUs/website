@@ -50,8 +50,8 @@ jobs:
     if: needs.settings.outputs.ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # pg_dump refuses a server newer than itself. Neon runs Postgres 16 or 17, and the
-    # official image's client (18) reads both.
+    # pg_dump refuses a server newer than itself. The official image's client (18) reads
+    # any older server, whichever version the Neon project was created with.
     container: postgres:18
     defaults:
       run:
@@ -79,21 +79,45 @@ jobs:
         run: |
           umask 077
           plain="$RUNNER_TEMP/getwithus.dump"
-          trap 'rm -f "$plain"' EXIT
+          connect_error="$RUNNER_TEMP/connect-error.txt"
+          trap 'rm -f "$plain" "$connect_error"' EXIT
           pg_dump --version
+
           # libpq errors can quote part of a malformed URL (an unencoded password), and
-          # GitHub masks only the whole secret, so this first connection shows none.
-          if ! server=$(psql "$DATABASE_URL" -XAtc "select current_setting('server_version')" 2> /dev/null); then
-            echo "::error::Could not connect with BACKUP_DATABASE_URL. Check the password, that special characters in it are percent-encoded, and that the host is the direct one (no -pooler). Try the same URL with psql on your computer to see the error."
+          # GitHub masks only the whole secret, so the error text is never printed: only
+          # which kind of failure it was.
+          if ! server=$(psql "$DATABASE_URL" -XAtc "select current_setting('server_version')" 2> "$connect_error"); then
+            case "$(cat "$connect_error")" in
+              *"password authentication failed"*) reason="wrong password, or no such role" ;;
+              *"does not exist"*) reason="database or role missing" ;;
+              *"could not translate host name"*) reason="host not resolved" ;;
+              *"not allowed"*) reason="refused by an IP allow list" ;;
+              *"Connection refused"* | *"timeout expired"* | *"timed out"* | *"Network is unreachable"* | *"No route to host"* | *"closed the connection unexpectedly"*)
+                reason="server unreachable" ;;
+              *"invalid"* | *"unexpected spaces"* | *'missing "="'* | *"end of string reached"*)
+                reason="URL malformed (percent-encode special characters in the password)" ;;
+              *) reason="other" ;;
+            esac
+            rm -f "$connect_error"
+            echo "::error::Could not connect with BACKUP_DATABASE_URL: $reason. The error itself is not shown because it can quote part of the URL; try the same URL with psql on your computer to see it."
             exit 1
           fi
+          rm -f "$connect_error"
           echo "Server $server"
 
           pg_dump --format=custom --no-owner --no-privileges --file="$plain" "$DATABASE_URL"
-          # A dump that pg_restore cannot read, or that holds nothing, fails tonight, not on
-          # the day it is needed. (grep -c exits 1 on a count of 0.)
-          objects=$(pg_restore --list "$plain" | grep -cv '^;')
+          # A dump that cannot be read, or holds nothing, fails tonight, not on the day it is
+          # needed. --list reads only the table of contents (grep -c exits 1 on a count of 0);
+          # the second pg_restore reads every row, so a truncated file fails too.
+          objects=$(pg_restore --list "$plain" | grep -cv '^;') || {
+            echo "::error::pg_restore could not read the dump or it holds no objects; check the database in BACKUP_DATABASE_URL."
+            exit 1
+          }
           echo "Objects in the dump: $objects"
+          pg_restore --file=/dev/null "$plain" || {
+            echo "::error::pg_restore could not read the whole dump; it is damaged or incomplete."
+            exit 1
+          }
 
           printf '%s\n' "$RECIPIENTS" > "$RUNNER_TEMP/recipients.txt"
           mkdir -p backup

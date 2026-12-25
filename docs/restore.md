@@ -19,8 +19,8 @@ To use it after a bad change (rows deleted, a migration gone wrong): create a br
 
 `.github/workflows/db-backup.yml` runs every night at 21:37 UTC (03:07 in India), and from the Actions tab at any time (Database backup, Run workflow). It:
 
-1. dumps the database with `pg_dump` 18 (from the official `postgres:18` image; a `pg_dump` must be at least the server's major version, and Neon runs 16 or 17) as a custom-format archive,
-2. checks that `pg_restore` can read the archive and that it is not empty (the run fails otherwise),
+1. dumps the database with `pg_dump` 18 (from the official `postgres:18` image; a `pg_dump` must be at least the server's major version, and 18 covers whichever version the Neon project runs) as a custom-format archive,
+2. reads the whole archive back with `pg_restore`, and fails the run if it is unreadable, incomplete, or empty,
 3. encrypts it with [age](https://age-encryption.org) to the public key in `BACKUP_AGE_RECIPIENT`, and deletes the plain copy,
 4. refuses to upload anything that does not start with the age header, and
 5. uploads the encrypted file as the artifact `db-backup-<run id>`, kept for 30 days.
@@ -94,15 +94,24 @@ pg_restore --list getwithus.dump | head -20
 
 Use this both for a test restore and for a real one; only the last step differs.
 
-1. In the Neon console, create a branch (Branches, Create branch) from the production branch, named for example `restore-2026-12-23`. In a real disaster where the project is gone, create a new Neon project instead (Postgres 17) and use its `neondb`.
-2. On that branch, add an empty database to restore into: Databases, New database, name `restore_check`, owner `neondb_owner`.
-3. Copy the **direct** connection string (pooling off) for `restore_check` with the `neondb_owner` role, and restore:
+1. Check which Postgres version production runs: in the Neon SQL Editor on the production branch, run `SELECT version();` (or `psql "<url>" -XAtc "select version()"`). A branch has the same version as its project. Write it down: step 4 depends on it.
+2. In the Neon console, create a branch (Branches, Create branch) from the production branch, named for example `restore-2026-12-23`. In a real disaster where the project is gone, create a new Neon project instead, with the same Postgres version as before or newer, and use its `neondb`.
+3. On that branch, add an empty database to restore into: Databases, New database, name `restore_check`, owner `neondb_owner`.
+4. Copy the **direct** connection string (pooling off) for `restore_check` with the `neondb_owner` role, and restore. On Postgres 17 or newer:
 
    ```sh
    pg_restore --no-owner --no-privileges --exit-on-error --dbname "postgresql://neondb_owner:...@ep-....neon.tech/restore_check?sslmode=require" getwithus.dump
    ```
 
-4. Compare with production (run on both):
+   On Postgres 16 that stops at once: `pg_restore` 18 always starts with `SET transaction_timeout = 0;`, a setting that only exists from 17 (and `pg_restore` 16 cannot read an archive made by 18). Instead, have `pg_restore` write the restore as SQL, drop that one line, and run the rest with the Postgres 18 `psql` in a single transaction (in Git Bash or any shell with `grep`):
+
+   ```sh
+   pg_restore --no-owner --no-privileges -f - getwithus.dump | grep -v '^SET transaction_timeout' | psql -X -v ON_ERROR_STOP=1 --single-transaction "postgresql://neondb_owner:...@ep-....neon.tech/restore_check?sslmode=require"
+   ```
+
+   This second path was checked by restoring into Postgres 18 (every table and row count matched), not against a real Postgres 16 server, so compare the counts in the next step with care.
+
+5. Compare with production (run on both):
 
    ```sql
    SELECT
@@ -115,9 +124,9 @@ Use this both for a test restore and for a real one; only the last step differs.
 
    The counts can be a little behind production (the dump is from last night), never ahead.
 
-5. Test restore: delete the branch, delete `getwithus.dump`, and add a line to the table below. Real restore: point `DATABASE_URL` in Vercel (Production) at the restored database's **pooled** connection string, redeploy, and check the admin. If the restore went into a new project, also update the `DATABASE_URL` secret of the `production` GitHub environment (migrations) and repeat the one-time setup for backups there.
+6. Test restore: delete the branch, delete `getwithus.dump`, and add a line to the table below. Real restore: point `DATABASE_URL` in Vercel (Production) at the restored database's **pooled** connection string, redeploy, and check the admin. If the restore went into a new project, also update the `DATABASE_URL` secret of the `production` GitHub environment (migrations) and repeat the one-time setup for backups there.
 
-Test a restore when the backup is first set up and then every three months. At the same time, check that Database backup has run every night (Actions, Database backup): GitHub turns off scheduled workflows in a public repository after 60 days without activity in it, and shows a button there to turn the workflow back on.
+Test a restore when the backup is first set up and then every three months. Separately, once a month, open Actions, Database backup and check that last night's run is green: artifacts expire after 30 days, and GitHub turns off scheduled workflows in a public repository after 60 days without activity in it (the page then shows a button to turn the workflow back on).
 
 ## Vercel Blob images
 
