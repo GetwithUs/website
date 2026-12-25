@@ -23,7 +23,8 @@ export function useLeadSubmission() {
 
   const submit = async (
     fields: Record<string, unknown>,
-    onFieldErrors: (errors: FieldErrors) => void,
+    /** Shows the field errors next to their fields; returns true if it showed at least one. */
+    onFieldErrors: (errors: FieldErrors) => boolean,
   ): Promise<SubmitLeadResult | null> => {
     setFormError(null);
     const formToken = await token.get();
@@ -45,11 +46,13 @@ export function useLeadSubmission() {
     }
 
     const { code, details, message } = result.error;
-    if (code === "VALIDATION_ERROR" && details?.fieldErrors)
-      onFieldErrors(details.fieldErrors as FieldErrors);
+    const fieldErrors = code === "VALIDATION_ERROR" ? details?.fieldErrors : undefined;
+    const shown = fieldErrors ? onFieldErrors(fieldErrors as FieldErrors) : false;
     // A rejected token is usually stale; the next attempt gets a fresh one.
     if (code === "BOT_CHECK_FAILED") token.refresh();
-    setFormError(errorCopy(code, { message }));
+    // When a field shows the specific words, the banner stays generic. Errors on fields this form
+    // doesn't show (or none at all) keep the server's message in the banner, so nothing is lost.
+    setFormError(errorCopy(code, shown ? {} : { message }));
     return null;
   };
 

@@ -15,19 +15,26 @@ import {
 import type { IntegrationLead, LeadSubmission } from "@/features/leads/schema";
 import { leadDetails } from "@/features/leads/summary";
 import type { Lead, LeadEvent, LeadSource, LeadStatus, NewLead } from "@/features/leads/types";
-import { notifyLeadVerified } from "@/features/notifications/dispatch";
+import { notifyCodeEmailFailed, notifyLeadVerified } from "@/features/notifications/dispatch";
 import { listDeliveriesForLead } from "@/features/notifications/repository";
 import type { NotificationDelivery } from "@/features/notifications/types";
 import { CODE_TTL_MS } from "@/features/verification/code";
-import { newCode, resendAvailableAt, sendCodeEmail } from "@/features/verification/service";
+import {
+  addressRefused,
+  isAddressRefusal,
+  newCode,
+  recordCodeEmailFailure,
+  resendAvailableAt,
+  sendCodeEmail,
+} from "@/features/verification/service";
 import { logger, maskEmail } from "@/lib/logger";
-import { notFound } from "@/lib/errors";
+import { conflict, notFound } from "@/lib/errors";
 import { err, ok, type Result } from "@/lib/result";
 import { captureServerEvent } from "@/server/analytics";
 import { sendEmail } from "@/server/email/client";
 import { renderEmail } from "@/server/email/render";
 import LeadConfirmed from "@/server/email/templates/LeadConfirmed";
-import { checkRateLimits } from "@/server/rate-limit";
+import { checkRateLimits, rateLimit } from "@/server/rate-limit";
 import { hashKey } from "@/server/request";
 
 export type SubmitContext = {
@@ -38,7 +45,16 @@ export type SubmitContext = {
   requestId: string;
 };
 
-export type SubmitLeadResult = { leadId: string; email: string; resendAvailableAt: string };
+/**
+ * `codeSent` is false when the code email failed: the lead is still stored and the
+ * team is alerted, and the code step offers Resend instead of a dead end.
+ */
+export type SubmitLeadResult = {
+  leadId: string;
+  email: string;
+  resendAvailableAt: string;
+  codeSent: boolean;
+};
 
 /** A signed form token for a form that has just been opened. */
 export function formToken(): { token: string } {
@@ -99,6 +115,7 @@ export async function submitLead(
       leadId: crypto.randomUUID(),
       email: input.email,
       resendAvailableAt: resendAvailableAt(now),
+      codeSent: true,
     });
   }
 
@@ -123,10 +140,34 @@ export async function submitLead(
     },
   );
   if (!created.ok) return created;
-  const lead = created.data;
+  const { lead, verificationId } = created.data;
+  const accepted = {
+    leadId: lead.id,
+    email: lead.email,
+    resendAvailableAt: resendAvailableAt(now),
+  };
 
-  const sent = await sendCodeEmail(lead.email, code);
-  if (!sent.ok) return sent;
+  const sent = await sendCodeEmail(lead.email, code, { leadId: lead.id, verificationId });
+  if (!sent.ok) {
+    await recordCodeEmailFailure(lead.id, sent.error);
+    if (isAddressRefusal(sent.error)) {
+      // No such mailbox or domain: the visitor fixes the address and sends again. The
+      // unconfirmed lead is cleaned up after 7 days like any other.
+      logger.warn("Verification code address refused", {
+        requestId: context.requestId,
+        leadId: lead.id,
+      });
+      return err(addressRefused());
+    }
+    // The enquiry is stored, so it is not lost: the visitor can ask for a new code (or
+    // enter this one if it arrives late) and the route alerts the team.
+    logger.error("Verification code email failed", {
+      requestId: context.requestId,
+      leadId: lead.id,
+      error: sent.error,
+    });
+    return ok({ ...accepted, codeSent: false });
+  }
   await recordLeadEvent(lead.id, "verification_sent", "system");
 
   logger.info("Lead created, code sent", {
@@ -134,15 +175,61 @@ export async function submitLead(
     leadId: lead.id,
     email: maskEmail(lead.email),
   });
-  return ok({ leadId: lead.id, email: lead.email, resendAvailableAt: resendAvailableAt(now) });
+  return ok({ ...accepted, codeSent: true });
 }
 
-/** Stores a lead from the agency's own systems; the caller already verified the contact. */
+/**
+ * Tells the team that a visitor's code email failed, so a real enquiry is not left
+ * waiting unseen. Runs after the response. At most one alert per lead per day:
+ * the claim is one atomic counter upsert, so two failures at the same moment
+ * cannot both alert, or both stay quiet. Later failures are on the lead's timeline.
+ */
+export async function alertCodeEmailFailed(leadId: string, requestId: string): Promise<void> {
+  const claim = await rateLimit({
+    key: `alert:code_email:${leadId}`,
+    limit: 1,
+    windowSeconds: 24 * 60 * 60,
+  });
+  // Already alerted today. A database error is not a reason to stay quiet, so it goes on.
+  if (!claim.ok && claim.error.code === "RATE_LIMITED") return;
+  const found = await findLeadById(leadId);
+  if (!found.ok || !found.data) {
+    logger.error("Code email alert skipped: lead not readable", { requestId, leadId });
+    return;
+  }
+  // Confirmed in the meantime, or already handled by the team.
+  if (found.data.status !== "pending_verification") return;
+  const sent = await notifyCodeEmailFailed(found.data, { requestId });
+  if (!sent.ok) logger.error("Code email alert failed", { requestId, leadId, error: sent.error });
+}
+
+/** Whether a stored API lead is the one `input` describes, field for field. */
+function sameIntegrationLead(lead: Lead, input: IntegrationLead): boolean {
+  const pairs: [unknown, unknown][] = [
+    [lead.name, input.name],
+    [lead.email, input.email],
+    [lead.company, input.company ?? null],
+    [lead.phone, input.phone ?? null],
+    [lead.services.join(","), input.services.join(",")],
+    [lead.message, input.message ?? null],
+    [lead.budgetRange, input.budgetRange ?? null],
+    [lead.timeline, input.timeline ?? null],
+    [lead.meta.integration ?? null, input.integration ?? null],
+  ];
+  return pairs.every(([stored, sent]) => stored === sent);
+}
+
+/**
+ * Stores a lead from the agency's own systems; the caller already verified the
+ * contact. A repeat of an earlier request's idempotency key returns that first
+ * lead with `replayed: true` and stores nothing; the same key with a different
+ * lead is a CONFLICT, so a client bug cannot silently drop a lead.
+ */
 export async function createIntegrationLead(
   input: IntegrationLead,
-  now = new Date(),
-): Promise<Result<Lead>> {
-  return createVerifiedLead(
+  options: { idempotencyKey?: string; now?: Date } = {},
+): Promise<Result<{ lead: Lead; replayed: boolean }>> {
+  const stored = await createVerifiedLead(
     {
       source: "api",
       name: input.name,
@@ -155,8 +242,20 @@ export async function createIntegrationLead(
       timeline: input.timeline,
       meta: { integration: input.integration },
     },
-    now,
+    options.now ?? new Date(),
+    options.idempotencyKey,
   );
+  if (!stored.ok) return stored;
+  const { lead, created } = stored.data;
+  if (created) return ok({ lead, replayed: false });
+  if (!sameIntegrationLead(lead, input)) {
+    return err(
+      conflict(
+        "This Idempotency-Key was already used for a different lead. Send a new key for each new lead.",
+      ),
+    );
+  }
+  return ok({ lead, replayed: true });
 }
 
 /** Emails the person a copy of what they sent, after their address is confirmed. */

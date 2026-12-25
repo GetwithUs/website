@@ -9,17 +9,31 @@ type LeadReceivedProps = {
   name: string;
   details: readonly Detail[];
   adminUrl: string;
+  /** The visitor's code email failed, so the address is not confirmed yet. */
+  unconfirmed?: boolean;
 };
 
-/** Sent to the team for every verified lead: every field, in full, and a link to the admin page. */
-export default function LeadReceived({ kind, name, details, adminUrl }: LeadReceivedProps) {
+/**
+ * Sent to the team for every verified lead: every field, in full, and a link to
+ * the admin page. Also sent, marked unconfirmed, when a visitor's code email failed.
+ */
+export default function LeadReceived({
+  kind,
+  name,
+  details,
+  adminUrl,
+  unconfirmed = false,
+}: LeadReceivedProps) {
+  const headline = unconfirmed
+    ? `Code email failed: ${kind} from ${name}`
+    : `New ${kind} from ${name}`;
   return (
-    <EmailLayout preview={`New ${kind} from ${name}`}>
+    <EmailLayout preview={headline}>
       <Heading
         as="h1"
         style={{ fontSize: 22, lineHeight: "28px", fontWeight: 600, margin: "0 0 20px" }}
       >
-        New {kind} from {name}
+        {headline}
       </Heading>
       <DetailList details={details} />
       <Button
@@ -41,7 +55,9 @@ export default function LeadReceived({ kind, name, details, adminUrl }: LeadRece
       <Text
         style={{ fontSize: 13, lineHeight: "20px", color: emailColors.muted, margin: "16px 0 0" }}
       >
-        The email address on this lead was confirmed with a one-time code.
+        {unconfirmed
+          ? "We could not email this person their verification code, so the lead is still awaiting verification. They can ask for a new code on the site. If you reply to them directly, move the lead out of Awaiting verification in the admin to keep it: unconfirmed leads are deleted after 30 days."
+          : "The email address on this lead was confirmed with a one-time code."}
       </Text>
     </EmailLayout>
   );

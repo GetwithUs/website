@@ -13,7 +13,8 @@ type BriefDraft = {
 /** Where the brief is: steps 1 to 4 edit the draft, 5 verifies, then done. */
 export type BriefStep = 1 | 2 | 3 | 4 | 5;
 
-type Pending = { leadId: string; email: string; resendAvailableAt: string };
+/** `codeSent` is false while the code email has failed; absent in drafts saved before it existed. */
+type Pending = { leadId: string; email: string; resendAvailableAt: string; codeSent?: boolean };
 
 type BriefState = {
   draft: BriefDraft;
@@ -62,7 +63,7 @@ export const useBriefStore = create<BriefState>()(
       submitted: (pending) => set({ pending, step: 5 }),
       resent: (resendAvailableAt) =>
         set((state) => ({
-          pending: state.pending ? { ...state.pending, resendAvailableAt } : null,
+          pending: state.pending ? { ...state.pending, resendAvailableAt, codeSent: true } : null,
         })),
       editEmail: () => set({ pending: null, step: 4 }),
       finish: () => set({ draft: emptyDraft, step: 1, pending: null, done: true }),

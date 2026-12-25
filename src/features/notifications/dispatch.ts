@@ -23,18 +23,20 @@ import { ok, type Result } from "@/lib/result";
 type DispatchOptions = { requestId?: string; channels?: Channel[] };
 
 type DispatchResult = {
-  notificationId: string;
+  /** Null when the in-app notification could not be stored; the other channels still ran. */
+  notificationId: string | null;
   deliveries: { channel: DeliveryChannel; status: "sent" | "failed" }[];
 };
 
 /**
- * Channels turned on by configuration. Email and WhatsApp carry new verified
- * leads only (the WhatsApp template is written for new leads, and the team does
- * not need an email about its own status changes). Slack carries both kinds.
+ * Channels turned on by configuration. Email goes out for new verified leads and
+ * failed code emails, never for the team's own status changes. WhatsApp carries
+ * new verified leads only (its template is written for them). Slack carries every kind.
  */
 function configuredChannels(kind: NotificationKind): Channel[] {
   const channels: Channel[] = [];
-  if (kind === "lead_verified") channels.push(emailChannel(env.TEAM_NOTIFY_EMAILS));
+  if (kind === "lead_verified" || kind === "lead_code_failed")
+    channels.push(emailChannel(env.TEAM_NOTIFY_EMAILS));
   if (flags.slack && env.SLACK_WEBHOOK_URL) channels.push(slackChannel(env.SLACK_WEBHOOK_URL));
   if (
     kind === "lead_verified" &&
@@ -64,7 +66,10 @@ function describeFailure(reason: unknown): string {
 /**
  * Creates the in-app notification, then fans out to every channel at once. Each
  * channel's outcome is recorded as a delivery and a lead event; one channel
- * failing never stops the others, and nothing here throws.
+ * failing never stops the others, and nothing here throws. If the in-app row
+ * cannot be stored (a database hiccup), the external channels are still sent, so
+ * the team hears about the lead; only the delivery rows, which need that row,
+ * are skipped.
  */
 async function dispatch(
   notification: NewNotification,
@@ -74,13 +79,13 @@ async function dispatch(
 ): Promise<Result<DispatchResult>> {
   const created = await createInAppNotification(notification);
   if (!created.ok) {
-    logger.error("In-app notification failed", {
+    logger.error("In-app notification failed; sending the other channels anyway", {
       requestId,
       leadId: notification.leadId,
       error: created.error,
     });
-    return created;
   }
+  const notificationId = created.ok ? created.data.id : null;
 
   const settled = await Promise.allSettled(channels.map((channel) => channel.send(payload)));
   const deliveries: DispatchResult["deliveries"] = [];
@@ -96,7 +101,7 @@ async function dispatch(
     deliveries.push({ channel, status });
     if (failure) logger.warn("Notification channel failed", { requestId, channel, error: failure });
     const recorded = await recordDelivery({
-      notificationId: created.data.id,
+      notificationId,
       leadId: notification.leadId,
       channel,
       status,
@@ -105,7 +110,7 @@ async function dispatch(
     if (!recorded.ok)
       logger.error("Delivery not recorded", { requestId, channel, error: recorded.error });
   }
-  return ok({ notificationId: created.data.id, deliveries });
+  return ok({ notificationId, deliveries });
 }
 
 function adminPath(lead: Lead): string {
@@ -139,6 +144,37 @@ export function notifyLeadVerified(
       details: leadDetails(lead, "team"),
     },
     options.channels ?? configuredChannels("lead_verified"),
+    options.requestId,
+  );
+}
+
+/** How to keep a lead whose code email failed; repeated in the team email. */
+const CODE_FAILED_KEEP =
+  "If you reply to them directly, move the lead out of Awaiting verification in the admin to keep it: unconfirmed leads are deleted after 30 days.";
+
+/**
+ * Tells the team that a visitor's verification code email failed. The enquiry is
+ * stored but unconfirmed, so someone may need to reply to it directly. In-app,
+ * email, and Slack when configured.
+ */
+export function notifyCodeEmailFailed(
+  lead: Lead,
+  options: DispatchOptions = {},
+): Promise<Result<DispatchResult>> {
+  const title = `Code email failed: ${leadKind(lead)} from ${lead.name}${lead.company ? ` (${lead.company})` : ""}`;
+  const body = `We could not email ${lead.name} their verification code, so this ${leadKind(lead)} is still awaiting verification. They can ask for a new code. ${CODE_FAILED_KEEP}`;
+  const href = adminPath(lead);
+  return dispatch(
+    { kind: "lead_code_failed", title, body, href, leadId: lead.id },
+    {
+      kind: "lead_code_failed",
+      title,
+      body,
+      adminUrl: deploymentUrl(href),
+      lead,
+      details: leadDetails(lead, "team"),
+    },
+    options.channels ?? configuredChannels("lead_code_failed"),
     options.requestId,
   );
 }

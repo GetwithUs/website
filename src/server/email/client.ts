@@ -11,7 +11,44 @@ export type OutgoingEmail = {
   html: string;
   text: string;
   replyTo?: string;
+  /**
+   * Resend sends one email per key for 24 hours, so a retried request cannot
+   * deliver it twice. The same key with different content is refused, so use one
+   * key per distinct email. SMTP has no equivalent and ignores it.
+   */
+  idempotencyKey?: string;
 };
+
+/**
+ * Whether a send failed because the recipient's address was refused outright,
+ * not because of the provider, the transport, or our own settings. Deliberately
+ * narrow, since a refused address is not reported to the team:
+ * - SMTP must refuse the RCPT TO with a permanent 5xx and a destination status:
+ *   5.1.1 (no such mailbox), 5.1.2 (no such domain), 5.1.3 (bad address syntax),
+ *   5.1.6 (mailbox moved) or 5.1.10 (domain accepts no mail). Sender statuses
+ *   (5.1.0, 5.1.7, 5.1.8) and any reply that mentions the sender stay failures:
+ *   Postfix delays a refused From address until RCPT TO, and that is our setting
+ *   to fix, not the visitor's. Policy refusals ("relaying denied", 5.7.x) too.
+ * - Resend must answer 422 validation_error about the `to` field.
+ */
+export function isRecipientRejection(cause: unknown): boolean {
+  if (typeof cause !== "object" || cause === null) return false;
+  const error = cause as Record<string, unknown>;
+  if (error.code === "EENVELOPE") {
+    const response = typeof error.response === "string" ? error.response : "";
+    return (
+      error.command === "RCPT TO" &&
+      /^5\d\d[ -]5\.1\.(1|2|3|6|10)\b/.test(response) &&
+      !/sender/i.test(response)
+    );
+  }
+  return (
+    error.name === "validation_error" &&
+    error.statusCode === 422 &&
+    typeof error.message === "string" &&
+    error.message.includes("`to`")
+  );
+}
 
 let resend: Resend | null = null;
 let smtpTransport: Transporter | null = null;
@@ -87,7 +124,7 @@ export async function sendEmail(email: OutgoingEmail): Promise<Result<{ id: stri
       return ok({ id: info.messageId ?? null });
     } catch (error) {
       logger.error("SMTP sendMail failed", { error: String(error) });
-      return err(emailError(error));
+      return err(emailError(error, { recipientRejected: isRecipientRejection(error) }));
     }
   }
 
@@ -102,9 +139,9 @@ export async function sendEmail(email: OutgoingEmail): Promise<Result<{ id: stri
         text: email.text,
         replyTo: email.replyTo ?? env.EMAIL_REPLY_TO,
       },
-      { signal: AbortSignal.timeout(5000) },
+      { signal: AbortSignal.timeout(5000), idempotencyKey: email.idempotencyKey },
     );
-    if (error) return err(emailError(error));
+    if (error) return err(emailError(error, { recipientRejected: isRecipientRejection(error) }));
     return ok({ id: data?.id ?? null });
   } catch (error) {
     return err(emailError(error));

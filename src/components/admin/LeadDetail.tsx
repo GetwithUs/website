@@ -35,6 +35,10 @@ function describe(event: LeadEvent): string {
       return `Lead created from the ${data.source === "brief" ? "project brief" : data.source === "api" ? "integration" : "contact form"}`;
     case "verification_sent":
       return data.resend ? "New verification code sent" : "Verification code sent";
+    case "verification_send_failed":
+      return `${data.resend ? "New verification code" : "Verification code"} could not be emailed${data.error ? `: ${String(data.error)}` : ""}`;
+    case "verification_address_refused":
+      return `The mail server refused the address, so the visitor was asked to check it${data.error ? `: ${String(data.error)}` : ""}`;
     case "verified":
       return data.by === "integration"
         ? "Confirmed by the integration"

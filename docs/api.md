@@ -37,7 +37,7 @@ Every response is JSON in one envelope:
 | `UNAUTHORIZED`         | 401  | Missing or wrong API key, cron secret, or admin session                                           |                             |
 | `FORBIDDEN`            | 403  | `Origin` missing or not the site                                                                  |                             |
 | `NOT_FOUND`            | 404  | The lead does not exist or has been cleaned up ("That request has expired. Send the form again.") |                             |
-| `CONFLICT`             | 409  | Asking for a new code for an email that is already confirmed                                      |                             |
+| `CONFLICT`             | 409  | A new code for a confirmed email, a code for a lead the team already handled, or a reused key     |                             |
 | `RATE_LIMITED`         | 429  | Too many requests in the window, or a resend inside the 60 second cooldown                        | `retryAfterSeconds`         |
 | `VERIFICATION_INVALID` | 400  | Wrong code                                                                                        | `remainingAttempts`         |
 | `VERIFICATION_EXPIRED` | 410  | The code is older than 10 minutes, or there is no active code                                     |                             |
@@ -90,6 +90,12 @@ curl -s https://example.com/api/v1/forms/token
 
 Creates a lead awaiting verification and emails a 6-digit code. `source` selects the shape: `contact` or `brief`.
 
+If the code email fails, the lead is still stored and the answer is still `201`, with `codeSent: false`. The code step then says the email did not go out and offers Resend (if the delayed email does arrive, its code still works). A `verification_send_failed` event goes on the lead's timeline, the team is alerted (at most once a day per lead; see [notifications.md](notifications.md)), and the cleanup keeps the lead for 30 days instead of 7.
+
+The exception is a definite refusal of the address itself: the SMTP server refuses the recipient at RCPT TO with a permanent destination status (`5.1.1`, `5.1.2`, `5.1.3`, `5.1.6` or `5.1.10`, and no mention of the sender), or Resend answers `422 validation_error` about the `to` field. That is the visitor's to fix, like a typo, so the answer is `400 VALIDATION_ERROR` with `fieldErrors.email` ("We could not deliver email to this address. Check it for typos, or use a different email."). A `verification_address_refused` event with the server's reply goes on the lead's timeline as a trace, nobody is alerted, and the lead is cleaned up after 7 days like any unconfirmed one; a made-up domain therefore cannot put a bot's text in front of the team. Any other failure counts as a failed code email: timeouts, the provider being down, our own settings, a policy refusal such as "relaying denied", and sender statuses (`5.1.0`, `5.1.7`, `5.1.8`), which mean our From address or relay is wrong.
+
+The email is sent with an idempotency key for that lead and code (Resend only; SMTP has no such feature), so a repeated send of the same code is delivered only once.
+
 Contact body:
 
 | Field            | Type                   | Rules                                                                                                                                              |
@@ -123,14 +129,15 @@ curl -s -X POST https://example.com/api/v1/leads \
   "data": {
     "leadId": "1a0155ee-2fa3-4e62-9c80-cb197bed85d3",
     "email": "jane@example.com",
-    "resendAvailableAt": "2026-10-31T10:01:00.000Z"
+    "resendAvailableAt": "2026-10-31T10:01:00.000Z",
+    "codeSent": true
   }
 }
 ```
 
 A filled honeypot gets the same `201` shape with a random `leadId`, and nothing is stored or sent.
 
-Errors: `403 FORBIDDEN`, `400 VALIDATION_ERROR`, `400 BOT_CHECK_FAILED`, `429 RATE_LIMITED`, `502 EMAIL_ERROR`, `500 DB_ERROR`.
+Errors: `403 FORBIDDEN`, `400 VALIDATION_ERROR` (also for an address the email provider refused), `400 BOT_CHECK_FAILED`, `429 RATE_LIMITED`, `500 DB_ERROR`.
 
 ### POST /api/v1/leads/verify
 
@@ -144,7 +151,9 @@ curl -s -X POST https://example.com/api/v1/leads/verify \
 { "ok": true, "data": { "verified": true } }
 ```
 
-On success the lead becomes `new`; the client confirmation email and the team notifications are sent after the response. Verifying an already-verified lead answers the same success and sends nothing again.
+On success the lead becomes `new`; the client confirmation email and the team notifications are sent after the response. Verifying an already-verified lead answers the same success and sends nothing again, also when two requests arrive at once (a double submit or a retry): the lead row is locked, so only one of them confirms it and writes the `verified` event.
+
+If the team already moved the lead out of "Awaiting verification" (for example to Spam or Contacted), a correct code answers `409 CONFLICT` ("Our team already has this request, so there is nothing more to confirm.") and changes nothing.
 
 Wrong code, `400`:
 
@@ -160,11 +169,11 @@ Wrong code, `400`:
 }
 ```
 
-Other errors: `410 VERIFICATION_EXPIRED`, `423 VERIFICATION_LOCKED`, `404 NOT_FOUND`, `429 RATE_LIMITED`, `403 FORBIDDEN`.
+Other errors: `410 VERIFICATION_EXPIRED` (also when a newer code replaced this one while it was being checked), `423 VERIFICATION_LOCKED`, `409 CONFLICT`, `404 NOT_FOUND`, `429 RATE_LIMITED`, `403 FORBIDDEN`.
 
 ### POST /api/v1/leads/resend
 
-Issues a new code and invalidates the previous one.
+Issues a new code and invalidates the previous one. The cooldown and the lead's status are checked again under a lock on the lead while the code is replaced, so two requests at once cannot both get a code, and a verification racing a resend never deadlocks with it.
 
 ```sh
 curl -s -X POST https://example.com/api/v1/leads/resend \
@@ -176,11 +185,13 @@ curl -s -X POST https://example.com/api/v1/leads/resend \
 { "ok": true, "data": { "resendAvailableAt": "2026-10-31T10:02:00.000Z" } }
 ```
 
-Errors: `429 RATE_LIMITED` with `Retry-After` inside the 60 second cooldown or past 3 an hour, `409 CONFLICT` when the email is already confirmed, `404 NOT_FOUND`, `403 FORBIDDEN`.
+Errors: `429 RATE_LIMITED` with `Retry-After` inside the 60 second cooldown or past 3 an hour, `409 CONFLICT` when the email is already confirmed or the team already moved the lead out of "Awaiting verification", `400 VALIDATION_ERROR` when the provider refused the address, `502 EMAIL_ERROR` when the email fails otherwise (recorded on the lead, and the team is alerted at most once a day per lead), `404 NOT_FOUND`, `403 FORBIDDEN`.
 
 ### POST /api/v1/integrations/leads
 
 For the agency's own systems (for example its WhatsApp bot). Creates a lead that is already verified (`source: "api"`) and notifies the team; no client email is sent. Disabled unless `LEADS_API_KEY` is set.
+
+Send an `Idempotency-Key` header (1 to 255 visible ASCII characters; a new UUID per lead is ideal) so a retry is safe. A database that is waking up can take 5 to 15 seconds, so a client may time out and retry a request that actually succeeded. A request whose key was already used gets the first answer again (`201`, the same `leadId`, and an `Idempotent-Replayed: true` header): no second lead and no second team alert, also when the retry arrives while the first request is still running. The same key with a different lead is refused with `409 CONFLICT`, so a client bug cannot silently drop a lead. Keys are stored with the lead (unique), and do not expire. Without the header every request creates a lead.
 
 | Field                     | Type                   | Rules                                            |
 | ------------------------- | ---------------------- | ------------------------------------------------ |
@@ -195,6 +206,7 @@ For the agency's own systems (for example its WhatsApp bot). Creates a lead that
 ```sh
 curl -s -X POST https://example.com/api/v1/integrations/leads \
   -H "x-api-key: $LEADS_API_KEY" -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
   -d '{"name":"Jane Doe","email":"jane@example.com","services":["whatsapp-bot"],"message":"Asked for a quote on WhatsApp.","integration":"whatsapp-bot"}'
 ```
 
@@ -204,7 +216,7 @@ curl -s -X POST https://example.com/api/v1/integrations/leads \
 { "ok": true, "data": { "leadId": "5b8f3e1a-6c2d-4a7b-9e0f-1d2c3b4a5e6f" } }
 ```
 
-Errors: `401 UNAUTHORIZED`, `400 VALIDATION_ERROR`, `429 RATE_LIMITED`, `500 DB_ERROR`.
+Errors: `401 UNAUTHORIZED`, `400 VALIDATION_ERROR` (also for a malformed `Idempotency-Key`), `409 CONFLICT` (the key belongs to a different lead), `429 RATE_LIMITED`, `500 DB_ERROR`.
 
 ### GET /api/v1/admin/notifications/unread-count
 
@@ -216,14 +228,29 @@ Used by the admin header badge every 30 seconds. Needs the admin session cookie;
 
 ### GET or POST /api/v1/cron/cleanup
 
-Vercel Cron calls it daily at 03:00 UTC (`vercel.json`) with `GET` and the bearer token; `POST` is accepted for manual runs. Deletes leads never verified after 7 days, consumed or expired verifications older than a day, and rate-limit rows older than 24 hours.
+Vercel Cron calls it daily at 03:00 UTC (`vercel.json`) with `GET` and the bearer token; `POST` is accepted for manual runs. Deletes leads never verified after 7 days (30 days when their code email failed, so the team can still reply), consumed or expired verifications older than a day, and rate-limit rows older than 24 hours.
+
+It then looks for orphaned images in Vercel Blob: uploads under `blog/` and `clients/`, older than 7 days, named the way the upload routes name them (`<uuid>.<ext>`), whose UUID appears in no file name anywhere in the database. Every row of every table is read once as text, so covers, logos, and images inside blog or case-study Markdown all count, and only the matches leave the database. A file with any other name (put there by hand) is never swept, and a database without the blog and client tables is treated as a failed check. By default it only lists them in the log and in `orphanBlobs.orphans`. It deletes them only when `BLOB_CLEANUP_DELETE=1` is set on the production deployment (never on previews or locally, which may share the Blob store with another database), at most 50 a run, and deletes nothing if the database check fails or finds no upload referenced anywhere (an empty or swapped database). `orphanBlobs` is `null` without `BLOB_READ_WRITE_TOKEN` or when the Blob sweep failed (logged; the rest of the cleanup still counts).
 
 ```sh
 curl -s -X POST https://example.com/api/v1/cron/cleanup -H "Authorization: Bearer $CRON_SECRET"
 ```
 
 ```json
-{ "ok": true, "data": { "leads": 2, "verifications": 5, "rateLimits": 140 } }
+{
+  "ok": true,
+  "data": {
+    "leads": 2,
+    "verifications": 5,
+    "rateLimits": 140,
+    "orphanBlobs": {
+      "mode": "report",
+      "candidates": 12,
+      "orphans": ["blog/3f6c2a7e-0d1b-4a8e-9c55-2b1f0e7d4a10.jpg"],
+      "deleted": 0
+    }
+  }
+}
 ```
 
 Errors: `401 UNAUTHORIZED`, `500 DB_ERROR`.

@@ -99,6 +99,7 @@ export default function BriefWizard() {
       email={pending.email}
       subject="brief"
       resendAvailableAt={pending.resendAvailableAt}
+      codeSent={pending.codeSent}
       onVerified={finish}
       onResent={resent}
       onChangeEmail={editEmail}

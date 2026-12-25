@@ -8,7 +8,7 @@ export const privacyPolicy: LegalDocument = {
   title: "Privacy policy",
   description:
     "How GetwithUs collects, uses, stores, and protects the information you share with us through our website and services.",
-  updated: "2026-11-19",
+  updated: "2026-12-25",
   sections: [
     {
       id: "introduction",
@@ -148,7 +148,7 @@ export const privacyPolicy: LegalDocument = {
         },
         {
           type: "p",
-          text: `The providers that process information from this website are Vercel (hosting), Neon (database), Hostinger (email delivery), and PostHog (analytics and session recordings, hosted in ${posthogRegion}). If we turn on team notifications through Slack or WhatsApp, a summary of each new enquiry is sent there as well. If we turn on Cloudflare Turnstile to block spam, Cloudflare checks your browser when you submit a form and receives your IP address, both from your browser and from us when we confirm the check.`,
+          text: `The providers that process information from this website are Vercel (hosting), Neon (database), Hostinger (email delivery), and PostHog (analytics and session recordings, hosted in ${posthogRegion}). If we turn on team notifications through Slack, Discord or WhatsApp, a summary of each new enquiry is sent there as well. If we turn on Cloudflare Turnstile to block spam, Cloudflare checks your browser when you submit a form and receives your IP address, both from your browser and from us when we confirm the check.`,
         },
         {
           type: "p",
@@ -200,7 +200,7 @@ export const privacyPolicy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Form submissions whose email address is never confirmed are deleted automatically after 7 days. Verification codes are deleted a day after they are used or expire.",
+          text: "A form submission whose email address has not been confirmed is deleted automatically after 7 days, or after 30 days if our email with the confirmation code could not be sent, so that we can still reply to you. If our team changes its status before then (for example, after replying to you), it is kept like any other enquiry, as described below. Verification codes are deleted a day after they are used or expire.",
         },
         {
           type: "p",

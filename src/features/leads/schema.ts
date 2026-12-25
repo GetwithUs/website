@@ -150,3 +150,16 @@ export const integrationLeadSchema = z.object({
 });
 
 export type IntegrationLead = z.output<typeof integrationLeadSchema>;
+
+/**
+ * The integration API's optional Idempotency-Key header. A retry with the same key
+ * gets the first answer instead of a second lead. A UUID per lead is ideal.
+ */
+export const idempotencyKeySchema = z
+  .string()
+  .check(
+    z.regex(
+      /^[\x21-\x7e]{1,255}$/,
+      "Send an Idempotency-Key of 1 to 255 visible ASCII characters, for example a UUID.",
+    ),
+  );

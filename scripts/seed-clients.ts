@@ -1,19 +1,17 @@
 /**
  * Sample clients for local development: made-up businesses with invented quotes and numbers.
  * They are inserted as drafts so they can never appear on the public site by accident (they once
- * reached the live sitemap), and the script refuses to run in production. Never publish them;
- * real clients are added in /admin/clients.
+ * reached the live sitemap), and the script refuses any database that is not on this machine
+ * (see seed-guard.ts). Never publish them; real clients are added in /admin/clients.
  */
 import "./load-env";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "../src/server/db/schema";
+import { guardSeedTarget } from "./seed-guard";
 
-if (process.env.NODE_ENV === "production") {
-  console.error("Refusing to seed: NODE_ENV is production.");
-  process.exit(1);
-}
+guardSeedTarget();
 
 const SAMPLE_SLUGS = [
   "sharma-retail-group",
