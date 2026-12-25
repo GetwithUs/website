@@ -366,7 +366,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
             )}
             <input
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/svg+xml"
+              accept="image/jpeg,image/png,image/webp"
               disabled={uploadingLogo}
               onChange={(e) => {
                 const f = e.target.files?.[0];

@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { isClientBlobUrl } from "@/features/clients/blob";
 
-const blobOrHttpUrl = z
+/**
+ * A logo or cover uploaded through the admin (this site's Blob store, clients folder). Other
+ * addresses can't be shown: the image optimizer and the Content-Security-Policy allow only that
+ * store (src/config/blob.ts), so a pasted link would save fine and then break the page.
+ */
+const clientImageUrl = z
   .string()
-  .refine(
-    (url) => isClientBlobUrl(url) || /^https?:\/\//i.test(url),
-    "Must be a Vercel Blob URL or a valid http(s) URL",
-  );
+  .refine(isClientBlobUrl, "Upload the image here instead of pasting a link.");
 
 /** All fields optional for update; call .required({ name: true }) for create. */
 export const clientWriteSchema = z.object({
@@ -20,8 +22,8 @@ export const clientWriteSchema = z.object({
     .optional(),
   industry: z.string().trim().min(1).max(100).optional(),
   tagline: z.string().trim().min(1).max(300).optional(),
-  logoUrl: blobOrHttpUrl.nullable().optional(),
-  coverImageUrl: blobOrHttpUrl.nullable().optional(),
+  logoUrl: clientImageUrl.nullable().optional(),
+  coverImageUrl: clientImageUrl.nullable().optional(),
   projectBrief: z.string().max(100_000).optional(),
   servicesDelivered: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
   techStack: z.array(z.string().trim().min(1).max(100)).max(20).optional(),

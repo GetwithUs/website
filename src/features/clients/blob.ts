@@ -1,17 +1,12 @@
+import { isSiteBlobUrl } from "@/config/blob";
+
 /**
- * Server-only helpers for client image storage. The database keeps URLs;
- * Blob keeps bytes. Rejecting foreign URLs prevents the admin from pointing
+ * Server-only helpers for client images in this site's Blob store (src/config/blob.ts). The
+ * database keeps URLs; Blob keeps bytes. Rejecting foreign URLs prevents the admin from pointing
  * a client at an arbitrary remote image.
  */
-const BLOB_HOST = /\.public\.blob\.vercel-storage\.com$/;
-
 export function isClientBlobUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" && BLOB_HOST.test(parsed.hostname);
-  } catch {
-    return false;
-  }
+  return isSiteBlobUrl(url, "clients");
 }
 
 function clientFilePath(url: string): string | null {
