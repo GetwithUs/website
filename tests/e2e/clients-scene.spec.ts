@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { createAdminSession } from "./support/db";
+import { createAdminSession, idBySlug } from "./support/db";
 import { baseUrl } from "./support/env";
 import { revealWholePage } from "./support/reveal";
 import { expect, test } from "./support/test";
@@ -13,35 +13,41 @@ import { expect, test } from "./support/test";
 const headers = { origin: baseUrl };
 const NAMES = ["Acme Dental", "Riverside Bakery", "Zen Yoga Studio", "Matasree Masale"];
 
-let ids: string[] = [];
+/** Slugs this test asked for; afterEach deletes every one that exists, also after a failure. */
+let slugs: string[] = [];
 
-async function createClients(request: APIRequestContext): Promise<void> {
+async function createClients(request: APIRequestContext, count = NAMES.length): Promise<void> {
   const stamp = Date.now();
-  ids = [];
-  for (const [index, name] of NAMES.entries()) {
+  for (let index = 0; index < count; index += 1) {
+    const slug = `e2e-ring-${stamp}-${index}`;
+    // Noted before the request, so a run that fails halfway still cleans up.
+    slugs.push(slug);
     const response = await request.post("/api/v1/clients", {
       headers,
       data: {
-        name,
-        slug: `e2e-ring-${stamp}-${index}`,
+        name: NAMES[index] ?? `Client Number ${index + 1}`,
+        slug,
         industry: "Retail",
         tagline: "A test client for the ring",
         status: "published",
       },
     });
     expect(response.status(), await response.text()).toBe(201);
-    ids.push(((await response.json()) as { client: { id: string } }).client.id);
+    const body = (await response.json()) as { data: { client: { id: string } } };
+    expect(body.data.client.id).toBeTruthy();
   }
 }
 
-test.beforeEach(async ({ context, page }) => {
+test.beforeEach(async ({ context }) => {
+  slugs = [];
   const token = await createAdminSession();
   await context.addCookies([{ name: "authjs.session-token", value: token, url: baseUrl }]);
-  await createClients(page.request);
 });
 
 test.afterEach(async ({ page }) => {
-  for (const id of ids) {
+  for (const slug of slugs) {
+    const id = await idBySlug("clients", slug).catch(() => null);
+    if (!id) continue;
     const response = await page.request.delete(`/api/v1/clients/${id}`, { headers });
     expect(response.ok(), await response.text()).toBe(true);
   }
@@ -62,6 +68,7 @@ async function keepInteracting(page: Page) {
 test("on a phone the ring's cards stay out of the tab order: axe passes on / and /clients", async ({
   page,
 }) => {
+  await createClients(page.request);
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of ["/", "/clients"]) {
     await page.goto(path);
@@ -84,6 +91,7 @@ test("on a phone the ring's cards stay out of the tab order: axe passes on / and
 test("on a desktop the ring's box shows the cards until the first interaction, then the ring", async ({
   page,
 }) => {
+  await createClients(page.request);
   await page.setViewportSize({ width: 1280, height: 800 });
   for (const path of ["/clients", "/"]) {
     await page.goto(path);
@@ -104,6 +112,7 @@ test("on a desktop the ring's box shows the cards until the first interaction, t
 test("a window opened narrow and then widened gets the ring on the next interaction", async ({
   page,
 }) => {
+  await createClients(page.request);
   await page.setViewportSize({ width: 700, height: 800 });
   await page.goto("/clients");
   await keepInteracting(page);
@@ -111,5 +120,27 @@ test("a window opened narrow and then widened gets the ring on the next interact
   await page.setViewportSize({ width: 1280, height: 800 });
   await keepInteracting(page);
   await expect(sceneBox(page).locator("canvas")).toHaveCount(1, { timeout: 20_000 });
+  await page.waitForTimeout(1500);
+});
+
+test("when the cards are taller than the ring, the ring comes in at their height, unstretched", async ({
+  page,
+}) => {
+  // Twelve cards at 800 px wrap into more rows than the home ring's 380 px.
+  await createClients(page.request, 12);
+  await page.setViewportSize({ width: 800, height: 800 });
+  await page.goto("/");
+  await expect(sceneBox(page)).toContainText("Riverside Bakery");
+  const cardsHeight = await sceneBox(page).evaluate((box) => (box as HTMLElement).offsetHeight);
+  expect(cardsHeight).toBeGreaterThan(380);
+  await sceneBox(page).scrollIntoViewIfNeeded();
+  await keepInteracting(page);
+  const canvas = sceneBox(page).locator("canvas");
+  await expect(canvas).toHaveCount(1, { timeout: 20_000 });
+  // Nothing below the box moves, and the ring keeps its own size inside it.
+  expect(await sceneBox(page).evaluate((box) => (box as HTMLElement).offsetHeight)).toBe(
+    cardsHeight,
+  );
+  expect(await canvas.evaluate((element) => element.getBoundingClientRect().height)).toBe(380);
   await page.waitForTimeout(1500);
 });
