@@ -214,6 +214,52 @@ describe("notifyCodeEmailFailed", () => {
   });
 });
 
+describe("Slack channel escaping", () => {
+  it("turns a lead's <!channel> and <url|label> into plain text", async () => {
+    const fetchMock = stubFetch(() => 200);
+    await notifyLeadVerified(
+      {
+        ...lead,
+        name: "<!channel> Jane",
+        company: "Tom & Jerry",
+        message: "<https://evil.example/login|Open in admin> and <@U123>",
+      },
+      { channels: [slackChannel(SLACK_URL)] },
+    );
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.text).toBe("New project brief from &lt;!channel&gt; Jane (Tom &amp; Jerry)");
+    // The header is plain_text, which Slack never parses.
+    expect(body.blocks[0].text).toEqual({
+      type: "plain_text",
+      text: "New project brief from <!channel> Jane (Tom & Jerry)",
+    });
+    const fields = body.blocks[1].fields as { type: string; text: string; verbatim: boolean }[];
+    expect(fields.every((field) => field.type === "mrkdwn" && field.verbatim === true)).toBe(true);
+    expect(fields.map((field) => field.text)).toEqual(
+      expect.arrayContaining([
+        "*Name*\n&lt;!channel&gt; Jane",
+        "*Company*\nTom &amp; Jerry",
+        "*Project description*\n&lt;https://evil.example/login|Open in admin&gt; and &lt;@U123&gt;",
+      ]),
+    );
+  });
+
+  it("keeps an escaped field within Slack's 2,000 characters", async () => {
+    const fetchMock = stubFetch(() => 200);
+    await notifyLeadVerified(
+      { ...lead, message: "<".repeat(3000) },
+      { channels: [slackChannel(SLACK_URL)] },
+    );
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const fields = JSON.parse(String(init.body)).blocks[1].fields as { text: string }[];
+    const description = fields.find((field) => field.text.startsWith("*Project description*"));
+    expect(description?.text.length).toBeLessThanOrEqual(2000);
+    // Never half an entity at the end.
+    expect(description?.text.endsWith("&lt;")).toBe(true);
+  });
+});
+
 describe("Slack channel with a Discord webhook", () => {
   const DISCORD = "https://discord.com/api/webhooks/123456/abcDEF-token";
 
@@ -240,7 +286,8 @@ describe("Slack channel with a Discord webhook", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(DISCORD);
     const body = JSON.parse(String(init.body));
-    expect(body.content).toBe("New project brief from @everyone (Example Co)");
+    // Shown without the backslashes; they only stop Discord reading markdown.
+    expect(body.content).toBe("New project brief from @everyone \\(Example Co\\)");
     expect(body.allowed_mentions).toEqual({ parse: [] });
     expect(body.blocks).toBeUndefined();
     expect(body.embeds[0]).toMatchObject({
@@ -267,6 +314,30 @@ describe("Slack channel with a Discord webhook", () => {
       );
     expect(size).toBeLessThanOrEqual(6000);
     expect(embed.fields.every((field: { value: string }) => field.value.length <= 1024)).toBe(true);
+  });
+
+  it("escapes markdown in a lead's text so it cannot form links or formatting", async () => {
+    const fetchMock = stubFetch(() => 204);
+    await notifyLeadVerified(
+      {
+        ...lead,
+        name: "[Open in admin](https://evil.example/login)",
+        message: "# Urgent **now** ||spoiler|| > quote \\ `code` ~gone~ _x_",
+      },
+      { channels: [slackChannel(DISCORD)] },
+    );
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.content).toBe(
+      "New project brief from \\[Open in admin\\]\\(https://evil.example/login\\) \\(Example Co\\)",
+    );
+    const fields = body.embeds[0].fields as { name: string; value: string }[];
+    expect(fields.find((field) => field.name === "Name")?.value).toBe(
+      "\\[Open in admin\\]\\(https://evil.example/login\\)",
+    );
+    expect(fields.find((field) => field.name === "Project description")?.value).toBe(
+      "\\# Urgent \\*\\*now\\*\\* \\|\\|spoiler\\|\\| \\> quote \\\\ \\`code\\` \\~gone\\~ \\_x\\_",
+    );
   });
 
   it("still sends Block Kit to a Slack webhook", async () => {

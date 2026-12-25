@@ -28,17 +28,69 @@ export function discordWebhookUrl(url: string): string | null {
   return parsed.href;
 }
 
+/**
+ * Escapes `text` one character at a time with `escape`, stopping before the
+ * result would pass `max` characters, so an escape is never cut in half and a
+ * value full of escaped characters still fits the provider's limit.
+ */
+function escapeWithin(text: string, max: number, escape: (character: string) => string): string {
+  let result = "";
+  for (const character of text) {
+    const piece = escape(character);
+    if (result.length + piece.length > max) break;
+    result += piece;
+  }
+  return result;
+}
+
+/**
+ * Text for Slack mrkdwn. Leads write their own name, company and message, and
+ * Slack reads `<!channel>` as a mention and `<url|label>` as a link, so &, < and >
+ * become entities (Slack's own escaping rules).
+ */
+function slackText(text: string, max: number): string {
+  return escapeWithin(text, max, (character) =>
+    character === "&"
+      ? "&amp;"
+      : character === "<"
+        ? "&lt;"
+        : character === ">"
+          ? "&gt;"
+          : character,
+  );
+}
+
+/**
+ * Text for Discord markdown. Mentions are already off; this stops a lead's text
+ * from forming masked links like [Open in admin](https://...), headings, quotes,
+ * spoilers, or other formatting, by escaping each markdown character with a backslash.
+ */
+function discordText(text: string, max: number): string {
+  return escapeWithin(text, max, (character) =>
+    "\\*_~`|>[]()#".includes(character) ? `\\${character}` : character,
+  );
+}
+
+/** Slack's limit for one section field. */
+const SLACK_FIELD_MAX = 2000;
+
 function slackMessage(payload: NotificationPayload) {
   return {
-    text: payload.title,
+    text: slackText(payload.title, 3000),
     blocks: [
+      // plain_text is never parsed, so the title needs no escaping here.
       { type: "header", text: { type: "plain_text", text: payload.title.slice(0, 150) } },
       {
         type: "section",
-        fields: payload.details.slice(0, 10).map((detail) => ({
-          type: "mrkdwn",
-          text: `*${detail.label}*\n${detail.value.slice(0, 1900)}`,
-        })),
+        fields: payload.details.slice(0, 10).map((detail) => {
+          const label = `*${slackText(detail.label, 100)}*\n`;
+          return {
+            type: "mrkdwn",
+            text: label + slackText(detail.value, SLACK_FIELD_MAX - label.length),
+            // No automatic links, channel names or mentions from the text.
+            verbatim: true,
+          };
+        }),
       },
       {
         type: "actions",
@@ -59,20 +111,21 @@ const DISCORD_EMBED_BUDGET = 5500;
 
 /**
  * The same message as a Discord embed. Mentions are switched off, so a name or
- * message containing @everyone can never ping the channel.
+ * message containing @everyone can never ping the channel, and the lead's text is
+ * escaped so it cannot render as links or formatting.
  */
 function discordMessage(payload: NotificationPayload) {
   const title = "Open in admin";
   let budget = DISCORD_EMBED_BUDGET - title.length;
   const fields: { name: string; value: string }[] = [];
   for (const detail of payload.details.slice(0, 25)) {
-    const field = { name: detail.label.slice(0, 256), value: detail.value.slice(0, 1024) };
+    const field = { name: discordText(detail.label, 256), value: discordText(detail.value, 1024) };
     budget -= field.name.length + field.value.length;
     if (budget < 0) break;
     fields.push(field);
   }
   return {
-    content: payload.title.slice(0, 2000),
+    content: discordText(payload.title, 2000),
     allowed_mentions: { parse: [] },
     embeds: [{ title, url: payload.adminUrl, fields }],
   };
