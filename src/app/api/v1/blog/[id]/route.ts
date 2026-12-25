@@ -1,22 +1,19 @@
 import { revalidatePath } from "next/cache";
-import { type NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/features/admin/auth";
+import { adminWriteError, isRecordId, isUniqueViolation, slugTaken } from "@/features/admin/api";
 import { deleteBlogImage } from "@/features/blog/blob";
 import { blogWriteSchema } from "@/features/blog/schema";
 import {
   BLOG_TAG,
   deletePost,
   getPostById,
-  uniqueSlug,
+  isSlugTaken,
   updatePost,
 } from "@/features/blog/service";
+import { notFound } from "@/lib/errors";
+import { fail, ok, parseJson, withHandler } from "@/lib/http";
 import { expireTag, touchesPublicSite } from "@/lib/revalidate";
 
-type Ctx = { params: Promise<{ id: string }> };
-
-function unauthorized() {
-  return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-}
+const postNotFound = () => notFound("That post does not exist. It may have been deleted.");
 
 function revalidateBlog(...slugs: (string | null | undefined)[]) {
   expireTag(BLOG_TAG);
@@ -27,24 +24,29 @@ function revalidateBlog(...slugs: (string | null | undefined)[]) {
   }
 }
 
-/** Admin only. Partial update; publishes stamp published_at once. */
-export async function PATCH(req: NextRequest, { params }: Ctx) {
-  try {
-    await requireAdmin();
-  } catch {
-    return unauthorized();
-  }
+/**
+ * PATCH /api/v1/blog/:id: admin only. Partial update; publishing stamps published_at once. A
+ * slug another post has is a 409, never silently renamed.
+ */
+export const PATCH = withHandler<{ id: string }>(async (request, { params, requestId }) => {
+  const denied = await adminWriteError(request);
+  if (denied) return fail(denied, requestId);
 
   const { id } = await params;
-  const existing = await getPostById(id);
-  if (!existing) return NextResponse.json({ error: "Post not found" }, { status: 404 });
+  if (!isRecordId(id)) return fail(postNotFound(), requestId);
 
-  const parsed = blogWriteSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  const body = await parseJson(request, blogWriteSchema);
+  if (!body.ok) return fail(body.error, requestId);
+  const data = body.data;
+
+  const existing = await getPostById(id);
+  if (!existing) return fail(postNotFound(), requestId);
+
+  const slug = data.slug ?? existing.slug;
+  if (slug !== existing.slug && (await isSlugTaken(slug, id))) {
+    return fail(slugTaken("post"), requestId);
   }
 
-  const data = parsed.data;
   const oldImage = existing.coverImageUrl;
   let newImage = oldImage;
   if ("coverImageUrl" in data) newImage = data.coverImageUrl ?? null;
@@ -54,51 +56,38 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (nextStatus === "published" && !publishedAt) publishedAt = new Date();
   if (nextStatus === "draft") publishedAt = null;
 
+  let post;
   try {
-    const slug =
-      data.slug && data.slug !== existing.slug
-        ? await uniqueSlug(data.slug, id)
-        : existing.slug;
-    const post = await updatePost(id, {
+    post = await updatePost(id, {
       ...data,
       slug,
       tags: data.tags ?? existing.tags,
       publishedAt,
       coverImageUrl: newImage,
     });
-    if (!post) return NextResponse.json({ error: "Post not found" }, { status: 404 });
-
-    // Refresh the site first; the old image is cleaned up afterwards and can never block it.
-    if (touchesPublicSite(existing.status, post.status)) revalidateBlog(existing.slug, post.slug);
-    if (oldImage && oldImage !== newImage) await deleteBlogImage(oldImage);
-    return NextResponse.json({ post });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not update post" },
-      { status: 500 },
-    );
+    if (isUniqueViolation(error)) return fail(slugTaken("post"), requestId);
+    throw error;
   }
-}
+  if (!post) return fail(postNotFound(), requestId);
 
-/** Admin only. Removes the row, then its Blob. */
-export async function DELETE(_req: NextRequest, { params }: Ctx) {
-  try {
-    await requireAdmin();
-  } catch {
-    return unauthorized();
-  }
+  // Refresh the site first; the old image is cleaned up afterwards and can never block it.
+  if (touchesPublicSite(existing.status, post.status)) revalidateBlog(existing.slug, post.slug);
+  if (oldImage && oldImage !== newImage) await deleteBlogImage(oldImage);
+  return ok({ post });
+});
+
+/** DELETE /api/v1/blog/:id: admin only. Removes the row, then its Blob. */
+export const DELETE = withHandler<{ id: string }>(async (request, { params, requestId }) => {
+  const denied = await adminWriteError(request);
+  if (denied) return fail(denied, requestId);
 
   const { id } = await params;
-  try {
-    const post = await deletePost(id);
-    if (!post) return NextResponse.json({ error: "Post not found" }, { status: 404 });
-    if (touchesPublicSite(post.status)) revalidateBlog(post.slug);
-    await deleteBlogImage(post.coverImageUrl);
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not delete post" },
-      { status: 500 },
-    );
-  }
-}
+  if (!isRecordId(id)) return fail(postNotFound(), requestId);
+
+  const post = await deletePost(id);
+  if (!post) return fail(postNotFound(), requestId);
+  if (touchesPublicSite(post.status)) revalidateBlog(post.slug);
+  await deleteBlogImage(post.coverImageUrl);
+  return ok({ deleted: true });
+});

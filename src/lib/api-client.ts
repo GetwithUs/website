@@ -15,7 +15,11 @@ function networkError(): ClientError {
  */
 export async function apiRequest<T>(
   path: string,
-  options: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal } = {},
+  options: {
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    body?: unknown;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<Result<T, ClientError>> {
   try {
     const response = await fetch(path, {

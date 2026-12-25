@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { leadFiltersSchema, loginSchema, statusChangeSchema } from "@/features/admin/schema";
+import {
+  clientFiltersSchema,
+  clientReorderSchema,
+  leadFiltersSchema,
+  loginSchema,
+  statusChangeSchema,
+} from "@/features/admin/schema";
 
 const leadId = "11111111-1111-4111-8111-111111111111";
 
@@ -53,5 +59,40 @@ describe("loginSchema", () => {
 
   it("rejects an invalid email", () => {
     expect(loginSchema.safeParse({ email: "admin" }).success).toBe(false);
+  });
+});
+
+describe("clientReorderSchema", () => {
+  const otherId = "22222222-2222-4222-8222-222222222222";
+
+  it("takes a client and the neighbour to swap with", () => {
+    expect(clientReorderSchema.parse({ id: leadId, swapWith: otherId })).toEqual({
+      id: leadId,
+      swapWith: otherId,
+    });
+  });
+
+  it("rejects malformed ids and a client swapped with itself", () => {
+    expect(clientReorderSchema.safeParse({ id: leadId }).success).toBe(false);
+    expect(clientReorderSchema.safeParse({ id: "1", swapWith: otherId }).success).toBe(false);
+    expect(clientReorderSchema.safeParse({ id: leadId, swapWith: leadId }).success).toBe(false);
+  });
+});
+
+describe("clientFiltersSchema", () => {
+  it("reads the clients table filters from search params", () => {
+    expect(clientFiltersSchema.parse({ status: "draft", q: " acme ", page: "3" })).toEqual({
+      status: "draft",
+      q: "acme",
+      page: 3,
+    });
+  });
+
+  it("falls back to page 1 for a page out of range or not a number", () => {
+    for (const page of ["1e20", "10001", "0", "-2", "abc", "2.5"]) {
+      expect(clientFiltersSchema.parse({ page }).page).toBe(1);
+    }
+    expect(clientFiltersSchema.parse({ page: "10000" }).page).toBe(10_000);
+    expect(clientFiltersSchema.parse({ status: "archived" }).status).toBeUndefined();
   });
 });

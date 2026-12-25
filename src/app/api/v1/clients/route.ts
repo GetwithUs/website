@@ -1,53 +1,61 @@
 import { revalidatePath } from "next/cache";
-import { type NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/features/admin/auth";
-import { CLIENTS_TAG, createClient, slugify, uniqueSlug } from "@/features/clients/service";
+import { adminWriteError, insertWithSlug, slugTaken } from "@/features/admin/api";
+import {
+  CASE_STUDY_PAGES,
+  CLIENTS_TAG,
+  createClient,
+  isSlugTaken,
+  slugify,
+  uniqueSlug,
+} from "@/features/clients/service";
 import { clientCreateSchema } from "@/features/clients/schema";
+import { fail, ok, parseJson, withHandler } from "@/lib/http";
 import { expireTag, touchesPublicSite } from "@/lib/revalidate";
 
-/** Admin only. Public reads go through the cached service. */
-export async function POST(req: NextRequest) {
-  try {
-    await requireAdmin();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+/**
+ * POST /api/v1/clients: admin only. Public reads go through the cached service. A slug the admin
+ * chose is kept as is (409 when another client has it); without one, a free slug is made from
+ * the name. Without a displayOrder the client goes last; with one it goes to that position.
+ */
+export const POST = withHandler(async (request, { requestId }) => {
+  const denied = await adminWriteError(request);
+  if (denied) return fail(denied, requestId);
 
-  const parsed = clientCreateSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
+  const body = await parseJson(request, clientCreateSchema);
+  if (!body.ok) return fail(body.error, requestId);
+  const data = body.data;
 
-  const data = parsed.data;
-  const slug = data.slug
-    ? await uniqueSlug(data.slug)
-    : await uniqueSlug(slugify(data.name) || `client-${Date.now()}`);
+  if (data.slug && (await isSlugTaken(data.slug))) return fail(slugTaken("client"), requestId);
 
-  try {
-    const client = await createClient({
-      ...data,
-      slug,
-      industry: data.industry ?? "",
-      tagline: data.tagline ?? "",
-      servicesDelivered: data.servicesDelivered ?? [],
-      techStack: data.techStack ?? [],
-      resultHighlights: data.resultHighlights ?? [],
-      linkType: data.linkType ?? "none",
-      status: data.status ?? "draft",
-      startDate: data.startDate ? new Date(data.startDate) : null,
-      endDate: data.endDate ? new Date(data.endDate) : null,
-    });
-    // A new draft changes nothing public.
-    if (touchesPublicSite(null, client.status)) {
-      expireTag(CLIENTS_TAG);
-      revalidatePath("/");
-      revalidatePath("/clients");
-    }
-    return NextResponse.json({ client }, { status: 201 });
-  } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not create client" },
-      { status: 500 },
-    );
+  const created = await insertWithSlug(
+    "client",
+    data.slug,
+    () => uniqueSlug(slugify(data.name) || `client-${Date.now()}`),
+    (slug) =>
+      createClient({
+        ...data,
+        slug,
+        industry: data.industry ?? "",
+        tagline: data.tagline ?? "",
+        servicesDelivered: data.servicesDelivered ?? [],
+        techStack: data.techStack ?? [],
+        resultHighlights: data.resultHighlights ?? [],
+        linkType: data.linkType ?? "none",
+        status: data.status ?? "draft",
+        startDate: data.startDate ? new Date(data.startDate) : null,
+        endDate: data.endDate ? new Date(data.endDate) : null,
+      }),
+  );
+  if (!created.ok) return fail(created.error, requestId);
+  const client = created.data;
+
+  // A new draft changes nothing public. A published one changes the lists and the "Next story"
+  // link of the client before it.
+  if (touchesPublicSite(null, client.status)) {
+    expireTag(CLIENTS_TAG);
+    revalidatePath("/");
+    revalidatePath("/clients");
+    revalidatePath(CASE_STUDY_PAGES, "page");
   }
-}
+  return ok({ client }, { status: 201 });
+});

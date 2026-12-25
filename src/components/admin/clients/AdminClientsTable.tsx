@@ -1,15 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Star } from "lucide-react";
 import { toast } from "sonner";
+import { errorSummary } from "@/components/admin/form-errors";
 import type { ClientView } from "@/features/clients/types";
+import { apiRequest } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 
+type Direction = "up" | "down";
+
+const moveButtonId = (clientId: string, direction: Direction) => `move-${clientId}-${direction}`;
+
+/** A client with its place in the whole list (0 first), which is what a typed order means. */
+type AdminClient = ClientView & { position: number };
+
+/** The client just beyond this page in the same view, so the edge rows can move across it. */
+type Neighbour = { id: string; name: string; position: number };
+
 type AdminClientsTableProps = {
-  clients: ClientView[];
+  clients: AdminClient[];
+  before?: Neighbour | null;
+  after?: Neighbour | null;
   total: number;
   page: number;
   pageCount: number;
@@ -19,6 +33,8 @@ type AdminClientsTableProps = {
 
 export default function AdminClientsTable({
   clients,
+  before = null,
+  after = null,
   total,
   page,
   pageCount,
@@ -29,13 +45,47 @@ export default function AdminClientsTable({
   const [search, setSearch] = useState(initialQ);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
+  // Moves are ignored until the list shows the last one's result, so the next move swaps the right
+  // rows. The buttons say so with aria-disabled rather than disabled: a disabled button loses
+  // focus, which would drop a keyboard user back to the top of the page.
+  const [reordering, setReordering] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const busy = reordering || refreshing;
+  // The moved row's button to focus once the list has re-rendered in its new order.
+  const focusAfterMove = useRef<{ id: string; direction: Direction } | null>(null);
+  // Read out by screen readers after a move (a polite status region).
+  const [announcement, setAnnouncement] = useState("");
 
-  function navigate(params: Record<string, string | undefined>) {
+  useEffect(() => {
+    const target = focusAfterMove.current;
+    if (!target || refreshing) return;
+    focusAfterMove.current = null;
+    // Only put focus back if the move lost it (the button was moved or disabled, and focus fell to
+    // the page) or it sits on a button that is now disabled. An admin who has gone on, to the
+    // search box or with Tab to the row's other button, keeps their focus and their typing.
+    const current = document.activeElement;
+    const lost = !current || current === document.body;
+    const stuck = current instanceof HTMLButtonElement && current.disabled;
+    if (!lost && !stuck) return;
+    const same = document.getElementById(moveButtonId(target.id, target.direction));
+    const other = document.getElementById(
+      moveButtonId(target.id, target.direction === "up" ? "down" : "up"),
+    );
+    // At the top (or bottom) that button is now disabled, so the row's other one takes focus.
+    const button = same instanceof HTMLButtonElement && !same.disabled ? same : other;
+    button?.focus();
+  }, [clients, refreshing]);
+
+  function listUrl(params: Record<string, string | undefined>) {
     const sp = new URLSearchParams();
     if (params.q) sp.set("q", params.q);
     if (params.status) sp.set("status", params.status);
     if (params.page && params.page !== "1") sp.set("page", params.page);
-    router.push(`/admin/clients?${sp.toString()}`);
+    return `/admin/clients?${sp.toString()}`;
+  }
+
+  function navigate(params: Record<string, string | undefined>) {
+    router.push(listUrl(params));
   }
 
   function handleSearch(e: React.FormEvent) {
@@ -46,70 +96,81 @@ export default function AdminClientsTable({
   async function handleToggleStatus(client: ClientView) {
     setToggling(client.id);
     const nextStatus = client.status === "published" ? "draft" : "published";
-    try {
-      const res = await fetch(`/api/v1/clients/${client.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      if (!res.ok) throw new Error("Failed");
-      toast.success(`${client.name} ${nextStatus === "published" ? "published" : "set to draft"}`);
-      router.refresh();
-    } catch {
-      toast.error("Could not update status");
-    } finally {
-      setToggling(null);
+    const result = await apiRequest(`/api/v1/clients/${client.id}`, {
+      method: "PUT",
+      body: { status: nextStatus },
+    });
+    setToggling(null);
+    if (!result.ok) {
+      toast.error(`Could not update status. ${errorSummary(result.error)}`);
+      return;
     }
+    toast.success(`${client.name} ${nextStatus === "published" ? "published" : "set to draft"}`);
+    router.refresh();
   }
 
   async function handleToggleFeatured(client: ClientView) {
     setToggling(client.id);
-    try {
-      const res = await fetch(`/api/v1/clients/${client.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isFeatured: !client.isFeatured }),
-      });
-      if (!res.ok) throw new Error("Failed");
-      toast.success(`${client.name} ${!client.isFeatured ? "featured" : "unfeatured"}`);
-      router.refresh();
-    } catch {
-      toast.error("Could not update featured status");
-    } finally {
-      setToggling(null);
+    const result = await apiRequest(`/api/v1/clients/${client.id}`, {
+      method: "PUT",
+      body: { isFeatured: !client.isFeatured },
+    });
+    setToggling(null);
+    if (!result.ok) {
+      toast.error(`Could not update featured status. ${errorSummary(result.error)}`);
+      return;
     }
+    toast.success(`${client.name} ${!client.isFeatured ? "featured" : "unfeatured"}`);
+    router.refresh();
   }
 
-  async function handleReorder(client: ClientView, direction: "up" | "down") {
-    const newOrder = direction === "up"
-      ? Math.max(0, client.displayOrder - 1)
-      : client.displayOrder + 1;
-    try {
-      const res = await fetch(`/api/v1/clients/${client.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayOrder: newOrder }),
-      });
-      if (!res.ok) throw new Error("Failed");
-      router.refresh();
-    } catch {
-      toast.error("Could not reorder");
+  /** Swaps the client with the row shown above or below it; the public site uses the same order. */
+  async function handleReorder(
+    client: AdminClient,
+    neighbour: Neighbour | null | undefined,
+    direction: Direction,
+  ) {
+    if (!neighbour || busy) return;
+    setReordering(true);
+    const result = await apiRequest("/api/v1/clients/reorder", {
+      method: "POST",
+      body: { id: client.id, swapWith: neighbour.id },
+    });
+    setReordering(false);
+    if (!result.ok) {
+      toast.error(`Could not reorder. ${errorSummary(result.error)}`);
+      return;
     }
+    focusAfterMove.current = { id: client.id, direction };
+    // The swap gives the client its neighbour's place.
+    // Cleared first, then set on the next frame: the same message twice in a row (the same move
+    // again later) would otherwise change nothing on the page, and nothing would be read out.
+    const message = `${client.name} moved to place ${neighbour.position + 1}.`;
+    setAnnouncement("");
+    requestAnimationFrame(() => setAnnouncement(message));
+    // Across a page edge the client is now on the page before or after: go there (same search and
+    // filter), so it is still in view and focus can follow it. Otherwise refresh this page.
+    const crossed = neighbour === before ? page - 1 : neighbour === after ? page + 1 : null;
+    startRefresh(() => {
+      if (crossed === null) router.refresh();
+      else
+        router.push(
+          listUrl({ q: initialQ || undefined, status: initialStatus, page: String(crossed) }),
+        );
+    });
   }
 
   async function handleDelete(client: ClientView) {
     if (!confirm(`Delete "${client.name}"? This cannot be undone.`)) return;
     setDeleting(client.id);
-    try {
-      const res = await fetch(`/api/v1/clients/${client.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed");
-      toast.success(`${client.name} deleted`);
-      router.refresh();
-    } catch {
-      toast.error("Could not delete client");
-    } finally {
-      setDeleting(null);
+    const result = await apiRequest(`/api/v1/clients/${client.id}`, { method: "DELETE" });
+    setDeleting(null);
+    if (!result.ok) {
+      toast.error(`Could not delete client. ${errorSummary(result.error)}`);
+      return;
     }
+    toast.success(`${client.name} deleted`);
+    router.refresh();
   }
 
   return (
@@ -150,6 +211,10 @@ export default function AdminClientsTable({
         </div>
       </div>
 
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+
       {/* Total */}
       <p className="type-small text-muted">
         {total} client{total !== 1 ? "s" : ""}
@@ -160,7 +225,7 @@ export default function AdminClientsTable({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line bg-card-2">
-              <th className="px-4 py-3 text-left font-semibold text-ink">Order</th>
+              <th className="px-4 py-3 text-left font-semibold text-ink">Place</th>
               <th className="px-4 py-3 text-left font-semibold text-ink">Name</th>
               <th className="px-4 py-3 text-left font-semibold text-ink">Industry</th>
               <th className="px-4 py-3 text-left font-semibold text-ink">Status</th>
@@ -173,23 +238,28 @@ export default function AdminClientsTable({
               <tr key={client.id} className="border-b border-line last:border-0 hover:bg-card-2">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-1">
-                    <span className="w-8 text-center text-muted">{client.displayOrder}</span>
+                    {/* The place in the whole list, also in a filtered view: the number the form takes. */}
+                    <span className="w-8 text-center text-muted">{client.position + 1}</span>
                     <div className="flex flex-col gap-0.5">
                       <button
                         type="button"
-                        onClick={() => handleReorder(client, "up")}
-                        disabled={i === 0}
-                        className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30"
-                        aria-label="Move up"
+                        id={moveButtonId(client.id, "up")}
+                        onClick={() => handleReorder(client, clients[i - 1] ?? before, "up")}
+                        disabled={!(clients[i - 1] ?? before)}
+                        aria-disabled={busy || undefined}
+                        className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30 aria-disabled:cursor-wait aria-disabled:opacity-60"
+                        aria-label={`Move ${client.name} up`}
                       >
                         ▲
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleReorder(client, "down")}
-                        disabled={i === clients.length - 1}
-                        className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30"
-                        aria-label="Move down"
+                        id={moveButtonId(client.id, "down")}
+                        onClick={() => handleReorder(client, clients[i + 1] ?? after, "down")}
+                        disabled={!(clients[i + 1] ?? after)}
+                        aria-disabled={busy || undefined}
+                        className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30 aria-disabled:cursor-wait aria-disabled:opacity-60"
+                        aria-label={`Move ${client.name} down`}
                       >
                         ▼
                       </button>

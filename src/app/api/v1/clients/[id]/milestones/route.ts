@@ -1,44 +1,48 @@
-import { type NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/features/admin/auth";
+import { adminWriteError, isMissingReference, isRecordId } from "@/features/admin/api";
 import { CLIENTS_TAG, getClientById, upsertMilestones } from "@/features/clients/service";
 import { milestonesReplaceSchema } from "@/features/clients/schema";
+import { notFound } from "@/lib/errors";
+import { fail, ok, parseJson, withHandler } from "@/lib/http";
 import { expireTag, touchesPublicSite } from "@/lib/revalidate";
 
-type Ctx = { params: Promise<{ id: string }> };
+const clientNotFound = () => notFound("That client does not exist. It may have been deleted.");
 
-/** Admin only. Replace all milestones for a client. */
-export async function PUT(req: NextRequest, { params }: Ctx) {
-  try {
-    await requireAdmin();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+/**
+ * PUT /api/v1/clients/:id/milestones: admin only. Replaces the client's whole timeline in one
+ * transaction, so a rejected list (400, with `fieldErrors` keyed by row index) changes nothing.
+ */
+export const PUT = withHandler<{ id: string }>(async (request, { params, requestId }) => {
+  const denied = await adminWriteError(request);
+  if (denied) return fail(denied, requestId);
 
   const { id } = await params;
-  const client = await getClientById(id);
-  if (!client) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const parsed = milestonesReplaceSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
+  if (!isRecordId(id)) return fail(clientNotFound(), requestId);
 
+  const body = await parseJson(request, milestonesReplaceSchema);
+  if (!body.ok) return fail(body.error, requestId);
+
+  const client = await getClientById(id);
+  if (!client) return fail(clientNotFound(), requestId);
+
+  let milestones;
   try {
-    const milestones = await upsertMilestones(
+    milestones = await upsertMilestones(
       id,
-      parsed.data.map((m, i) => ({
+      body.data.map((m, i) => ({
         title: m.title,
         description: m.description ?? "",
         milestoneDate: m.milestoneDate ? new Date(m.milestoneDate) : null,
         sortOrder: m.sortOrder ?? i,
       })),
     );
-    // A draft client's milestones are not public.
-    if (touchesPublicSite(client.status)) expireTag(CLIENTS_TAG);
-    return NextResponse.json({ milestones });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not save milestones" },
-      { status: 500 },
-    );
+    // The client was deleted between the lookup and the save (another tab, another admin).
+    if (isMissingReference(error)) return fail(clientNotFound(), requestId);
+    throw error;
   }
-}
+  // Deleted while the save waited for the client row.
+  if (!milestones) return fail(clientNotFound(), requestId);
+  // A draft client's milestones are not public.
+  if (touchesPublicSite(client.status)) expireTag(CLIENTS_TAG);
+  return ok({ milestones });
+});

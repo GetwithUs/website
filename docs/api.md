@@ -1,6 +1,6 @@
 # API
 
-Public endpoints live under `/api/v1`. Breaking changes go to `/api/v2`; `/api/v1` never changes incompatibly. Admin changes are server actions, not HTTP endpoints, except the unread count.
+Public endpoints live under `/api/v1`. Breaking changes go to `/api/v2`; `/api/v1` never changes incompatibly. Lead admin changes are server actions, not HTTP endpoints. The admin's blog and clients editors write through the [admin content endpoints](#admin-content-apiv1blog-and-apiv1clients), and the header badge reads the unread count.
 
 ## Conventions
 
@@ -26,7 +26,7 @@ Every response is JSON in one envelope:
 
 - Every response carries an `x-request-id` header, and every error carries the same `requestId`. Quote it when reporting a problem; the server log line has it too.
 - 5xx errors never expose internal details: the message is always "Something went wrong on our side. Try again in a moment."
-- Mutating public endpoints (`/leads`, `/leads/verify`, `/leads/resend`) require an `Origin` header that matches `NEXT_PUBLIC_SITE_URL` (or the Vercel preview URL); otherwise `403 FORBIDDEN`. In the examples below, replace the origin with your site URL.
+- Mutating endpoints (`/leads`, `/leads/verify`, `/leads/resend`, and the admin content endpoints below) require an `Origin` header that matches `NEXT_PUBLIC_SITE_URL` (or the Vercel preview URL); otherwise `403 FORBIDDEN`. In the examples below, replace the origin with your site URL.
 - Rate limits are fixed windows keyed by a hash of the client IP (with a daily salt), the email, the lead, or the API key. A limited request gets `429 RATE_LIMITED` with a `Retry-After` header in seconds and `details.retryAfterSeconds`.
 
 ## Error codes
@@ -37,7 +37,7 @@ Every response is JSON in one envelope:
 | `UNAUTHORIZED`         | 401  | Missing or wrong API key, cron secret, or admin session                                           |                             |
 | `FORBIDDEN`            | 403  | `Origin` missing or not the site                                                                  |                             |
 | `NOT_FOUND`            | 404  | The lead does not exist or has been cleaned up ("That request has expired. Send the form again.") |                             |
-| `CONFLICT`             | 409  | A new code for a confirmed email, a code for a lead the team already handled, or a reused key     |                             |
+| `CONFLICT`             | 409  | A new code for a confirmed email, a lead the team already handled, a reused key, or a taken slug  | `fieldErrors.slug`          |
 | `RATE_LIMITED`         | 429  | Too many requests in the window, or a resend inside the 60 second cooldown                        | `retryAfterSeconds`         |
 | `VERIFICATION_INVALID` | 400  | Wrong code                                                                                        | `remainingAttempts`         |
 | `VERIFICATION_EXPIRED` | 410  | The code is older than 10 minutes, or there is no active code                                     |                             |
@@ -58,6 +58,12 @@ Every response is JSON in one envelope:
 | `POST /api/v1/leads/resend`                    | Origin                                               | 60 seconds between codes, 3 per hour per lead |
 | `POST /api/v1/integrations/leads`              | `x-api-key`                                          | 60 per minute per key                         |
 | `GET /api/v1/admin/notifications/unread-count` | admin session cookie                                 | 120 per minute                                |
+| `POST /api/v1/blog`                            | Origin, admin session cookie                         | none                                          |
+| `PATCH` or `DELETE /api/v1/blog/:id`           | Origin, admin session cookie                         | none                                          |
+| `POST /api/v1/clients`                         | Origin, admin session cookie                         | none                                          |
+| `PUT` or `DELETE /api/v1/clients/:id`          | Origin, admin session cookie                         | none                                          |
+| `PUT /api/v1/clients/:id/milestones`           | Origin, admin session cookie                         | none                                          |
+| `POST /api/v1/clients/reorder`                 | Origin, admin session cookie                         | none                                          |
 | `GET` or `POST /api/v1/cron/cleanup`           | `Authorization: Bearer CRON_SECRET`                  | none                                          |
 
 ### GET /api/v1/health
@@ -224,6 +230,33 @@ Used by the admin header badge every 30 seconds. Needs the admin session cookie;
 
 ```json
 { "ok": true, "data": { "count": 3 } }
+```
+
+### Admin content: /api/v1/blog and /api/v1/clients
+
+The admin's blog and clients editors. Every route in this section needs the admin session cookie (`401 UNAUTHORIZED` otherwise) and the site's `Origin` (`403 FORBIDDEN`). The two image upload routes (`/blog/upload`, `/clients/upload`) are not part of this envelope API and do their own checks. An `:id` that is not a UUID answers `404 NOT_FOUND` before any query, the same as an id that does not exist. Success answers `{ "ok": true, "data": { "post": {...} } }` or `{ "client": {...} }`; deletes answer `{ "deleted": true }`.
+
+- `POST /api/v1/blog` creates a post (`title` required); `PATCH /api/v1/blog/:id` changes any fields; `DELETE` removes it and its cover image. Publishing stamps `publishedAt` once.
+- `POST /api/v1/clients` creates a client (`name` required); `PUT /api/v1/clients/:id` changes any fields; `DELETE` removes it and its images.
+- `PUT /api/v1/clients/:id/milestones` replaces the client's whole timeline (up to 20 rows, each with a non-empty `title`) in one transaction. A rejected list changes nothing and answers `400 VALIDATION_ERROR` with `fieldErrors` keyed by row index (`"0"`, `"1"`...). A client deleted while its timeline is being saved answers `404 NOT_FOUND`.
+- `POST /api/v1/clients/reorder` with `{ "id": "...", "swapWith": "..." }` swaps two clients (the admin table's move up and move down pass the row next to it, or, for the first and last rows of a page, the client just beyond the page). Every client is then numbered 0, 1, 2... in display order. The public site and the admin list share one order: `displayOrder`, then oldest first.
+
+Slugs: a slug the admin sends is kept exactly. If another post (or client) already has it, the answer is `409 CONFLICT` with the message in `details.fieldErrors.slug`, on create and on update, and nothing is written; the editors show it under the slug field. Only a create without a slug gets a generated one, made from the title (or name) with `-2`, `-3`... added when needed; if parallel creates race for the same generated slug, the loser takes the next suffix.
+
+`displayOrder` on a client create or update is a position, 0 first: the client is moved there and every client is numbered 0, 1, 2... again, so a typed number never ties with another client. Without it a create goes last and an update leaves the order alone. A delete numbers the rest again, so no gap is left. Creates, typed positions, reorders and deletes take one lock, so they run one after another. The admin shows places counted from 1 (the clients table's Place column, the form's "Currently N"), and the form sends the place the admin types minus one, only when the field is filled in.
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "CONFLICT",
+    "message": "Another client already uses this slug. Choose a different one.",
+    "details": {
+      "fieldErrors": { "slug": ["Another client already uses this slug. Choose a different one."] }
+    },
+    "requestId": "..."
+  }
+}
 ```
 
 ### GET or POST /api/v1/cron/cleanup
