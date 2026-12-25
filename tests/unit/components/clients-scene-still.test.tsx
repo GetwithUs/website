@@ -19,4 +19,11 @@ describe("ClientsScene3D before the ring is live", () => {
     expect(box.match(/tabindex="-1"/g)).toHaveLength(clients.length);
     expect(html).toContain('<ul class="sr-only" aria-label="Client list">');
   });
+
+  it("lets the cards set the box's height: the ring's height up on desktops, their own on phones", () => {
+    const html = render(<ClientsScene3D clients={clients} size="large" />);
+    expect(html).toContain("min-h-[520px] max-md:min-h-0 pointer-coarse:min-h-0");
+    // No fixed height until the ring is live, so nine clients are never cut off on a phone.
+    expect(html).not.toMatch(/[" ]h-\[520px\]/);
+  });
 });

@@ -154,6 +154,10 @@ export default function ClientsScene3D({
   }, [intent, near, canRender3D]);
 
   const height = size === "large" ? "h-[520px]" : "h-[380px]";
+  // Until the ring is live the cards set the height, from the ring's height up on desktops
+  // (so the ring takes the same space when it comes in) and their own height on phones and
+  // tablets, which never get the ring (STILL_ONLY_QUERY in useSceneIntent, here in CSS).
+  const cardsHeight = `grid place-items-center ${size === "large" ? "min-h-[520px]" : "min-h-[380px]"} max-md:min-h-0 pointer-coarse:min-h-0`;
   const active = onScreen && !reduce;
 
   const shouldRender = canRender3D === true && clients.length > 0;
@@ -175,7 +179,7 @@ export default function ClientsScene3D({
       {/* 3D scene or fallback */}
       <div
         ref={wrapperRef}
-        className={`${height} w-full overflow-hidden rounded-card`}
+        className={`${shouldRender ? height : cardsHeight} w-full overflow-hidden rounded-card`}
         aria-hidden="true"
         style={{ touchAction: "pan-y" }}
       >
