@@ -174,7 +174,7 @@ importers:
     dependencies:
       '@auth/drizzle-adapter':
         specifier: 1.11.3
-        version: 1.11.3(nodemailer@10.3.1)
+        version: 1.11.3(nodemailer@11.1.0)
       '@hookform/resolvers':
         specifier: 7.0.6
         version: 7.0.6(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.93.0(@types/react@19.3.0)(react@19.3.0))(zod@4.6.7)
@@ -213,10 +213,10 @@ importers:
         version: 16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@playwright/test@1.64.1)(@types/node@24.19.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       next-auth:
         specifier: 5.0.0-beta.32
-        version: 5.0.0-beta.32(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@playwright/test@1.64.1)(@types/node@24.19.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(nodemailer@10.3.1)(react@19.3.0)
+        version: 5.0.0-beta.32(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@playwright/test@1.64.1)(@types/node@24.19.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(nodemailer@11.1.0)(react@19.3.0)
       nodemailer:
-        specifier: ^10.3.1
-        version: 10.3.1
+        specifier: ^11.1.0
+        version: 11.1.0
       postgres:
         specifier: 3.4.9
         version: 3.4.9
@@ -4636,8 +4636,8 @@ packages:
     resolution: {integrity: sha512-A0Eq+qVDQI97IbAD6g/HriIuv256el9N8EwF4+xqJ49pwrdRYpdCSmLk0sO4I3fnS6hpYE5v22B73Bk+WArEoQ==}
     engines: {node: '>=18'}
 
-  nodemailer@10.3.1:
-    resolution: {integrity: sha512-uF0AFsJC07Y1vdW7p580DKAnh7rAO+4UPSSB3mDCPNDufoiaOebV6JmrzpxB14OjEEEiBsNdYoM2Y+fN8M7BBA==}
+  nodemailer@11.1.0:
+    resolution: {integrity: sha512-Bg69Z1Pb+k6fYoeoyJsNLmRWflW+sINpDq8+Ad5QDyEOT32qk/NpH6elDIqkrcEe7PHLrlRN+RJZp6z0nDFN0w==}
     engines: {node: '>=20.0.0'}
 
   npm-run-path@4.0.1:
@@ -5733,7 +5733,7 @@ snapshots:
 
   '@alloc/quick-lru@5.3.0': {}
 
-  '@auth/core@0.41.3(nodemailer@10.3.1)':
+  '@auth/core@0.41.3(nodemailer@11.1.0)':
     dependencies:
       '@panva/hkdf': 1.2.1
       jose: 6.2.14
@@ -5741,11 +5741,11 @@ snapshots:
       preact: 10.24.3
       preact-render-to-string: 6.5.11(preact@10.24.3)
     optionalDependencies:
-      nodemailer: 10.3.1
+      nodemailer: 11.1.0
 
-  '@auth/drizzle-adapter@1.11.3(nodemailer@10.3.1)':
+  '@auth/drizzle-adapter@1.11.3(nodemailer@11.1.0)':
     dependencies:
-      '@auth/core': 0.41.3(nodemailer@10.3.1)
+      '@auth/core': 0.41.3(nodemailer@11.1.0)
     transitivePeerDependencies:
       - '@simplewebauthn/browser'
       - '@simplewebauthn/server'
@@ -9766,13 +9766,13 @@ snapshots:
 
   negotiator@0.6.3: {}
 
-  next-auth@5.0.0-beta.32(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@playwright/test@1.64.1)(@types/node@24.19.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(nodemailer@10.3.1)(react@19.3.0):
+  next-auth@5.0.0-beta.32(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@playwright/test@1.64.1)(@types/node@24.19.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(nodemailer@11.1.0)(react@19.3.0):
     dependencies:
-      '@auth/core': 0.41.3(nodemailer@10.3.1)
+      '@auth/core': 0.41.3(nodemailer@11.1.0)
       next: 16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@playwright/test@1.64.1)(@types/node@24.19.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react: 19.3.0
     optionalDependencies:
-      nodemailer: 10.3.1
+      nodemailer: 11.1.0
 
   next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@playwright/test@1.64.1)(@types/node@24.19.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0):
     dependencies:
@@ -9809,7 +9809,7 @@ snapshots:
 
   node-releases@2.0.62: {}
 
-  nodemailer@10.3.1: {}
+  nodemailer@11.1.0: {}
 
   npm-run-path@4.0.1:
     dependencies:
