@@ -21,3 +21,11 @@ describe("slugWithSuffix", () => {
     expect(result).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
   });
 });
+
+describe("slugify", () => {
+  it("never ends in a hyphen where it cuts at 80 characters", () => {
+    const slug = slugify(`${"a".repeat(79)} b`);
+    expect(slug).toBe("a".repeat(79));
+    expect(slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  });
+});

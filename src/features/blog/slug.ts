@@ -1,5 +1,6 @@
 /** URL-safe slug from a title. Safe to import on the client and the server. */
 export function slugify(title: string): string {
+  // The last step: cutting at 80 can leave a hyphen at the end again, which the slug rules reject.
   return title
     .toLowerCase()
     .trim()
@@ -7,7 +8,8 @@ export function slugify(title: string): string {
     .replace(/\s+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "")
-    .slice(0, 80);
+    .slice(0, 80)
+    .replace(/-+$/, "");
 }
 
 /** The longest slug the write schemas accept. */
