@@ -73,7 +73,7 @@
     "cross-env": "10.1.0",
     "drizzle-kit": "0.31.11",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.5.3",
     "knip": "6.44.1",
     "prettier": "3.10.2",
     "prettier-plugin-tailwindcss": "0.8.1",
