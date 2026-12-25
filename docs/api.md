@@ -26,7 +26,7 @@ Every response is JSON in one envelope:
 
 - Every response carries an `x-request-id` header, and every error carries the same `requestId`. Quote it when reporting a problem; the server log line has it too.
 - 5xx errors never expose internal details: the message is always "Something went wrong on our side. Try again in a moment."
-- Mutating endpoints (`/leads`, `/leads/verify`, `/leads/resend`, and every admin content endpoint) require an `Origin` header that matches `NEXT_PUBLIC_SITE_URL` (or the Vercel preview URL); otherwise `403 FORBIDDEN`. In the examples below, replace the origin with your site URL.
+- Mutating endpoints (`/leads`, `/leads/verify`, `/leads/resend`, and the admin content endpoints below) require an `Origin` header that matches `NEXT_PUBLIC_SITE_URL` (or the Vercel preview URL); otherwise `403 FORBIDDEN`. In the examples below, replace the origin with your site URL.
 - Rate limits are fixed windows keyed by a hash of the client IP (with a daily salt), the email, the lead, or the API key. A limited request gets `429 RATE_LIMITED` with a `Retry-After` header in seconds and `details.retryAfterSeconds`.
 
 ## Error codes
@@ -234,14 +234,16 @@ Used by the admin header badge every 30 seconds. Needs the admin session cookie;
 
 ### Admin content: /api/v1/blog and /api/v1/clients
 
-The admin's blog and clients editors. Every route needs the admin session cookie (`401 UNAUTHORIZED` otherwise) and the site's `Origin` (`403 FORBIDDEN`). An `:id` that is not a UUID answers `404 NOT_FOUND` before any query, the same as an id that does not exist. Success answers `{ "ok": true, "data": { "post": {...} } }` or `{ "client": {...} }`; deletes answer `{ "deleted": true }`.
+The admin's blog and clients editors. Every route in this section needs the admin session cookie (`401 UNAUTHORIZED` otherwise) and the site's `Origin` (`403 FORBIDDEN`). The two image upload routes (`/blog/upload`, `/clients/upload`) are not part of this envelope API and do their own checks. An `:id` that is not a UUID answers `404 NOT_FOUND` before any query, the same as an id that does not exist. Success answers `{ "ok": true, "data": { "post": {...} } }` or `{ "client": {...} }`; deletes answer `{ "deleted": true }`.
 
 - `POST /api/v1/blog` creates a post (`title` required); `PATCH /api/v1/blog/:id` changes any fields; `DELETE` removes it and its cover image. Publishing stamps `publishedAt` once.
 - `POST /api/v1/clients` creates a client (`name` required); `PUT /api/v1/clients/:id` changes any fields; `DELETE` removes it and its images.
 - `PUT /api/v1/clients/:id/milestones` replaces the client's whole timeline (up to 20 rows, each with a non-empty `title`) in one transaction. A rejected list changes nothing and answers `400 VALIDATION_ERROR` with `fieldErrors` keyed by row index (`"0"`, `"1"`...).
 - `POST /api/v1/clients/reorder` with `{ "id": "...", "swapWith": "..." }` swaps two clients (the admin table's move up and move down pass the row next to it). Every client is then numbered 0, 1, 2... in display order. The public site and the admin list share one order: `displayOrder`, then oldest first.
 
-Slugs: a slug the admin sends is kept exactly. If another post (or client) already has it, the answer is `409 CONFLICT` with the message in `details.fieldErrors.slug`, on create and on update, and nothing is written; the editors show it under the slug field. Only a create without a slug gets a generated one, made from the title (or name) with `-2`, `-3`... added when needed.
+Slugs: a slug the admin sends is kept exactly. If another post (or client) already has it, the answer is `409 CONFLICT` with the message in `details.fieldErrors.slug`, on create and on update, and nothing is written; the editors show it under the slug field. Only a create without a slug gets a generated one, made from the title (or name) with `-2`, `-3`... added when needed; if parallel creates race for the same generated slug, the loser takes the next suffix.
+
+A client created without `displayOrder` goes last (one more than the highest). The client form sends `displayOrder` only when the admin changes it.
 
 ```json
 {
