@@ -49,10 +49,15 @@ export default function LeadForm() {
 
   const onSubmit = form.handleSubmit(async (values) => {
     const result = await submit({ source: "contact", ...values }, (fieldErrors) => {
+      let shown = false;
       for (const name of fieldNames) {
         const message = fieldErrors[name]?.[0];
-        if (message) form.setError(name, { message });
+        if (message) {
+          form.setError(name, { message });
+          shown = true;
+        }
       }
+      return shown;
     });
     if (result) setPhase({ name: "verifying", ...result });
   });

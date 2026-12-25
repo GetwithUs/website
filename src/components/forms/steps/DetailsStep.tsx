@@ -58,12 +58,17 @@ export default function DetailsStep() {
       return;
     }
     const result = await submit({ source: "brief", ...brief.data }, (fieldErrors) => {
+      let shown = false;
       for (const name of contactFields) {
         const message = fieldErrors[name]?.[0];
-        if (message) form.setError(name, { message });
+        if (message) {
+          form.setError(name, { message });
+          shown = true;
+        }
       }
       const earlier = Object.keys(fieldErrors).find((name) => stepOfField[name]);
       if (earlier) goTo(stepOfField[earlier]);
+      return shown || Boolean(earlier);
     });
     if (result) submitted(result);
   });

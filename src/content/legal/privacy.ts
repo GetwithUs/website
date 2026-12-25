@@ -8,7 +8,7 @@ export const privacyPolicy: LegalDocument = {
   title: "Privacy policy",
   description:
     "How GetwithUs collects, uses, stores, and protects the information you share with us through our website and services.",
-  updated: "2026-12-23",
+  updated: "2026-12-25",
   sections: [
     {
       id: "introduction",
