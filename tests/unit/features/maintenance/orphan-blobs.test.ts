@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbError } from "@/lib/errors";
 
 const blob = vi.hoisted(() => ({ list: vi.fn(), del: vi.fn() }));
-const findReferencedKeys = vi.hoisted(() => vi.fn());
+const findReferencedUploadIds = vi.hoisted(() => vi.fn());
 const env = vi.hoisted(() => ({
   BLOB_READ_WRITE_TOKEN: "test-blob-token" as string | undefined,
   VERCEL_ENV: "production" as string | undefined,
 }));
 vi.mock("@vercel/blob", () => blob);
-vi.mock("@/features/maintenance/blob-references", () => ({ findReferencedKeys }));
+vi.mock("@/features/maintenance/blob-references", () => ({ findReferencedUploadIds }));
 vi.mock("@/config/env", () => ({ env }));
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 
-const { blobDeletionEnabled, referenceKeys, sweepOrphanBlobs } =
+const { blobDeletionEnabled, sweepOrphanBlobs, uploadId } =
   await import("@/features/maintenance/orphan-blobs");
 
 const STORE = "https://store.public.blob.vercel-storage.com";
@@ -48,10 +48,14 @@ beforeEach(() => {
   blob.del.mockResolvedValue(undefined);
   storeWith(inUse, abandoned, recent, oldLogo);
   // The database mentions the in-use cover and the client logo.
-  findReferencedKeys.mockImplementation(async (keys: string[]) => ({
+  findReferencedUploadIds.mockResolvedValue({
     ok: true,
-    data: new Set(keys.filter((key) => key.startsWith("aaaaaaaa") || key.startsWith("dddddddd"))),
-  }));
+    data: new Set([
+      "aaaaaaaa-0000-4000-8000-000000000001",
+      "dddddddd-0000-4000-8000-000000000004",
+      "ffffffff-0000-4000-8000-000000000099",
+    ]),
+  });
 });
 
 afterEach(() => {
@@ -85,13 +89,11 @@ describe("sweepOrphanBlobs", () => {
   });
 
   it("leaves uploads younger than 7 days alone, even unreferenced", async () => {
-    findReferencedKeys.mockResolvedValue({ ok: true, data: new Set() });
-    await sweepOrphanBlobs(now, true);
+    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set() });
+    const result = await sweepOrphanBlobs(now, true);
     const deleted = blob.del.mock.calls.flatMap(([urls]) => urls as string[]);
     expect(deleted).not.toContain(recent.url);
-    expect(findReferencedKeys.mock.calls[0][0]).not.toContain(
-      "cccccccc-0000-4000-8000-000000000003.webp",
-    );
+    expect(result.ok && result.data?.candidates).toBe(3);
   });
 
   it("only looks under blog/ and clients/", async () => {
@@ -99,15 +101,23 @@ describe("sweepOrphanBlobs", () => {
       blobs: [upload("team/eeeeeeee-0000-4000-8000-000000000005.jpg", daysAgo(90))],
       hasMore: false,
     }));
-    findReferencedKeys.mockResolvedValue({ ok: true, data: new Set() });
+    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set() });
     const result = await sweepOrphanBlobs(now, true);
     expect(result.ok && result.data).toMatchObject({ candidates: 0, deleted: 0 });
     expect(blob.list.mock.calls.map(([options]) => options.prefix)).toEqual(["blog/", "clients/"]);
     expect(blob.del).not.toHaveBeenCalled();
   });
 
+  it("never sweeps a file that the upload routes did not name", async () => {
+    storeWith(upload("clients/logo-final.png", daysAgo(90)), abandoned);
+    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set() });
+    const result = await sweepOrphanBlobs(now, true);
+    expect(result.ok && result.data).toMatchObject({ candidates: 1, deleted: 1 });
+    expect(blob.del).toHaveBeenCalledWith([abandoned.url]);
+  });
+
   it("deletes nothing when the database check fails", async () => {
-    findReferencedKeys.mockResolvedValue({ ok: false, error: dbError(new Error("down")) });
+    findReferencedUploadIds.mockResolvedValue({ ok: false, error: dbError(new Error("down")) });
     const result = await sweepOrphanBlobs(now, true);
     expect(result.ok).toBe(false);
     expect(blob.del).not.toHaveBeenCalled();
@@ -116,10 +126,13 @@ describe("sweepOrphanBlobs", () => {
   it("deletes at most 50 blobs in one run", async () => {
     storeWith(
       ...Array.from({ length: 60 }, (_, index) =>
-        upload(`blog/${String(index).padStart(8, "0")}-orphan.jpg`, daysAgo(10)),
+        upload(
+          `blog/${String(index).padStart(8, "0")}-0000-4000-8000-000000000000.jpg`,
+          daysAgo(10),
+        ),
       ),
     );
-    findReferencedKeys.mockResolvedValue({ ok: true, data: new Set() });
+    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set() });
     const result = await sweepOrphanBlobs(now, true);
     expect(result.ok && result.data).toMatchObject({ candidates: 60, deleted: 50 });
     expect(blob.del.mock.calls[0][0]).toHaveLength(50);
@@ -163,11 +176,13 @@ describe("blobDeletionEnabled", () => {
   });
 });
 
-describe("referenceKeys", () => {
-  it("matches a blob by its file name, also percent-encoded", () => {
-    expect(referenceKeys("blog/aaaaaaaa-0000-4000-8000-000000000001.jpg")).toEqual([
-      "aaaaaaaa-0000-4000-8000-000000000001.jpg",
-    ]);
-    expect(referenceKeys("clients/my logo.png")).toEqual(["my logo.png", "my%20logo.png"]);
+describe("uploadId", () => {
+  it("reads the UUID of a file the upload routes stored, and nothing else", () => {
+    expect(uploadId("blog/AAAAAAAA-0000-4000-8000-000000000001.JPG")).toBe(
+      "aaaaaaaa-0000-4000-8000-000000000001",
+    );
+    expect(uploadId("clients/my logo.png")).toBeNull();
+    expect(uploadId("blog/aaaaaaaa-0000-4000-8000-000000000001")).toBeNull();
+    expect(uploadId("blog/aaaaaaaa-0000-4000-8000-000000000001.jpg.bak")).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { del, list, type ListBlobResultBlob } from "@vercel/blob";
 import { env } from "@/config/env";
-import { findReferencedKeys } from "@/features/maintenance/blob-references";
+import { findReferencedUploadIds } from "@/features/maintenance/blob-references";
 import { internal } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { err, ok, type Result } from "@/lib/result";
@@ -16,7 +16,7 @@ const MAX_LIST_PAGES = 20;
 export type OrphanBlobSweep = {
   /** "report" logs the orphans and deletes nothing; "delete" also removes them. */
   mode: "report" | "delete";
-  /** Uploads older than 7 days under blog/ and clients/. */
+  /** Uploads older than 7 days under blog/ and clients/ with an upload's UUID file name. */
   candidates: number;
   /** Pathnames of candidates that nothing in the database mentions. */
   orphans: string[];
@@ -37,14 +37,17 @@ export function blobDeletionEnabled(): boolean {
 }
 
 /**
- * The strings that would show a blob is in use: its file name (an upload's name
- * is a random UUID), plus the percent-encoded form when that differs. A blob is
- * referenced when any of them appears anywhere in the database.
+ * The lowercased UUID of a file the upload routes stored (`blog/<uuid>.<ext>`),
+ * or null for any other name. Only such files are ever swept: their UUID is what
+ * the database is searched for, and a file named some other way (put there by
+ * hand) is never treated as unused.
  */
-export function referenceKeys(pathname: string): string[] {
+export function uploadId(pathname: string): string | null {
   const name = pathname.slice(pathname.lastIndexOf("/") + 1);
-  const keys = [name, encodeURIComponent(name)];
-  return [...new Set(keys.filter((key) => key.length > 0))];
+  const match = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.[a-z0-9]+$/i.exec(
+    name,
+  );
+  return match ? match[1].toLowerCase() : null;
 }
 
 async function listUploads(): Promise<ListBlobResultBlob[]> {
@@ -64,9 +67,10 @@ async function listUploads(): Promise<ListBlobResultBlob[]> {
 /**
  * Finds images uploaded from the admin that nothing uses any more (an upload
  * abandoned before saving, or replaced by another), and deletes them when
- * deletion is switched on. A blob is a candidate only under blog/ or clients/
- * and only when older than 7 days; it is kept whenever its name appears anywhere
- * in the database, and nothing is deleted if that check fails.
+ * deletion is switched on. A blob is a candidate only under blog/ or clients/,
+ * only with an upload's UUID file name, and only when older than 7 days; it is
+ * kept whenever its UUID appears in a file name anywhere in the database, and
+ * nothing is deleted if that check fails.
  */
 export async function sweepOrphanBlobs(
   now: Date,
@@ -85,17 +89,17 @@ export async function sweepOrphanBlobs(
   const candidates = uploads.filter(
     (blob) =>
       PREFIXES.some((prefix) => blob.pathname.startsWith(prefix)) &&
+      uploadId(blob.pathname) !== null &&
       new Date(blob.uploadedAt).getTime() < cutoff,
   );
   if (candidates.length === 0) return ok({ mode, candidates: 0, orphans: [], deleted: 0 });
 
-  const referenced = await findReferencedKeys([
-    ...new Set(candidates.flatMap((blob) => referenceKeys(blob.pathname))),
-  ]);
+  const referenced = await findReferencedUploadIds();
   if (!referenced.ok) return referenced;
-  const orphans = candidates.filter((blob) =>
-    referenceKeys(blob.pathname).every((key) => !referenced.data.has(key)),
-  );
+  const orphans = candidates.filter((blob) => {
+    const id = uploadId(blob.pathname);
+    return id !== null && !referenced.data.has(id);
+  });
   const result = {
     mode,
     candidates: candidates.length,
