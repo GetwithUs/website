@@ -121,7 +121,7 @@ describe("uploadImage", () => {
     const response = await uploadImage(upload(PNG, "image/png"), "blog");
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
-      error: "The image store is not set up for this site. Check BLOB_READ_WRITE_TOKEN.",
+      error: "The image store is not set up for this site. Check BLOB_READ_WRITE_TOKEN and BLOB_STORE_ID.",
     });
     expect(del).toHaveBeenCalledWith("https://elsewhere.public.blob.vercel-storage.com/blog/x.png");
   });

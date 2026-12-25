@@ -1,9 +1,9 @@
 import { isSiteBlobUrl } from "@/config/blob";
 
 /**
- * Helpers for client images in this site's Blob store (src/config/blob.ts). The database
- * keeps URLs; Blob keeps bytes. Rejecting foreign URLs prevents the admin from pointing a
- * client at an arbitrary remote image.
+ * Server-only helpers for client images in this site's Blob store (src/config/blob.ts). The
+ * database keeps URLs; Blob keeps bytes. Rejecting foreign URLs prevents the admin from pointing
+ * a client at an arbitrary remote image.
  */
 export function isClientBlobUrl(url: string): boolean {
   return isSiteBlobUrl(url, "clients");

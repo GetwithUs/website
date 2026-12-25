@@ -22,7 +22,8 @@ export const BLOB_STORE_HOST = "vufcqpv6lh1padyx.public.blob.vercel-storage.com"
  * (constructBlobUrl), so the host follows from the token without a separate setting.
  */
 export function blobHostFromToken(token: string | undefined): string | null {
-  const storeId = token?.split("_")[3];
+  if (!token?.startsWith("vercel_blob_rw_")) return null;
+  const storeId = token.split("_")[3];
   return storeId && /^[a-z0-9]+$/i.test(storeId)
     ? `${storeId.toLowerCase()}.public.blob.vercel-storage.com`
     : null;
@@ -31,6 +32,12 @@ export function blobHostFromToken(token: string | undefined): string | null {
 /**
  * The trusted stores: production, plus the store of the configured token when that is another
  * one (a separate development store), so local uploads work without the production token.
+ *
+ * Read when the module loads, so this file is server-only in practice: it reads a server
+ * setting (next.config.ts loads it too, which is why it can't import "server-only"). The CSP
+ * and the image optimizer's list are fixed at build time, while the URL checks run at request
+ * time, so the token must be the same for the build and the running server (on Vercel it always
+ * is: changing a variable needs a redeploy, which rebuilds).
  */
 export const BLOB_STORE_HOSTS: readonly string[] = [
   ...new Set([BLOB_STORE_HOST, blobHostFromToken(env.BLOB_READ_WRITE_TOKEN) ?? BLOB_STORE_HOST]),

@@ -82,13 +82,17 @@ export async function uploadImage(request: Request, folder: BlobFolder): Promise
     return error("Could not store the image. Try again in a minute.", 502);
   }
 
-  // The token decides which store the file lands in. If that store isn't a trusted one
-  // (src/config/blob.ts), the image could never be saved or shown, so remove it and say why
-  // instead of letting the admin save fail later with a misleading message.
+  // The token's own store is always trusted (src/config/blob.ts), so this only fires when
+  // @vercel/blob writes somewhere else: a token it reads differently, or OIDC with BLOB_STORE_ID,
+  // which it prefers over the token. The image could then never be saved or shown, so remove it
+  // and say why instead of letting the admin save fail later with a misleading message.
   if (!isSiteBlobUrl(url, folder)) {
     logger.error("Upload: the token writes to a store this site does not trust", { folder });
     await del(url).catch(() => undefined);
-    return error("The image store is not set up for this site. Check BLOB_READ_WRITE_TOKEN.", 500);
+    return error(
+      "The image store is not set up for this site. Check BLOB_READ_WRITE_TOKEN and BLOB_STORE_ID.",
+      500,
+    );
   }
   return NextResponse.json({ url });
 }

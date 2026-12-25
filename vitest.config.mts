@@ -18,6 +18,9 @@ export default defineConfig({
       TEAM_NOTIFY_EMAILS: "team@example.com",
       LEADS_API_KEY: "test-leads-api-key-000000000000000000",
       NEXT_PUBLIC_SITE_URL: "http://localhost:3000",
+      // Blank (read as unset), so a token exported in the shell never changes which Blob stores
+      // the tests trust. tests/unit/config/blob-token.test.ts sets one where it needs to.
+      BLOB_READ_WRITE_TOKEN: "",
     },
     coverage: {
       provider: "v8",

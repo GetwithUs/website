@@ -1,8 +1,8 @@
 import { isSiteBlobUrl } from "@/config/blob";
 
 /**
- * Helpers for blog images in this site's Blob store (src/config/blob.ts). The database
- * keeps URLs; Blob keeps bytes. Rejecting foreign URLs here stops the admin form from
+ * Server-only helpers for blog images in this site's Blob store (src/config/blob.ts). The
+ * database keeps URLs; Blob keeps bytes. Rejecting foreign URLs here stops the admin form from
  * pointing a post at an arbitrary remote image.
  */
 export function isBlogBlobUrl(url: string): boolean {
