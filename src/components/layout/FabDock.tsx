@@ -5,7 +5,10 @@ import { cn } from "@/lib/cn";
 
 /** Scroll steps smaller than this (momentum jitter, address-bar resizes) change nothing. */
 const MIN_STEP = 8;
-/** Near the top of the page the buttons always show (a new page starts there). */
+/**
+ * Near the top of the page (where a new page starts) the buttons show again, even with focus
+ * in a form, unless a form lies under them.
+ */
 const TOP_ZONE = 80;
 /** An upward scroll this soon after the reader's own wheel, touch or key is theirs. */
 const INPUT_WINDOW_MS = 250;
@@ -17,23 +20,18 @@ function inForm(): boolean {
 }
 
 /**
- * True when part of a form lies where the buttons rest. Measured from the layout box
- * (offsetTop and friends ignore the slide-away translate), at a few points over each button.
+ * True when a form's box overlaps where the buttons rest. The rest position comes from the
+ * layout box (offsetTop and friends ignore the slide-away translate). Rectangles only, so it
+ * is cheap enough to run on every scroll step.
  */
 function formUnder(dock: HTMLElement): boolean {
-  for (const button of Array.from(dock.children) as HTMLElement[]) {
-    const top = dock.offsetTop + button.offsetTop;
-    const left = dock.offsetLeft + button.offsetLeft;
-    for (const fx of [0.2, 0.5, 0.8]) {
-      for (const fy of [0.2, 0.5, 0.8]) {
-        const x = left + button.offsetWidth * fx;
-        const y = top + button.offsetHeight * fy;
-        const hit = document
-          .elementsFromPoint(x, y)
-          .some((element) => !dock.contains(element) && element.closest("form"));
-        if (hit) return true;
-      }
-    }
+  const top = dock.offsetTop;
+  const bottom = top + dock.offsetHeight;
+  const left = dock.offsetLeft;
+  const right = left + dock.offsetWidth;
+  for (const form of Array.from(document.forms)) {
+    const box = form.getBoundingClientRect();
+    if (box.bottom > top && box.top < bottom && box.right > left && box.left < right) return true;
   }
   return false;
 }
@@ -41,12 +39,13 @@ function formUnder(dock: HTMLElement): boolean {
 /**
  * Holds the floating Call and WhatsApp buttons. On phones (600 px and below, where they
  * cover the right edge of the text column) they slide away while the visitor scrolls down,
- * and come back when the visitor scrolls up themselves (a wheel, touch or key just before),
- * or reaches the top of the page. They stay away, so a tap never lands on them instead of a
- * field or choice, after a scroll up that a focus jump caused (the brief focusing its next
- * step's heading), while focus is in a form, and while a form lies where they would rest.
- * Keyboard focus on a button itself brings them back. Wider screens keep them in place.
- * `data-ready` marks the listeners as attached.
+ * and come back when the visitor scrolls up themselves (a wheel, touch or key just before)
+ * or reaches the top of the page. So that a tap never lands on them instead of a field or
+ * choice, they go away whenever a form scrolls under where they rest (checked on every
+ * scroll step, either way) or focus moves into a form, and a scroll up that a focus jump
+ * caused (the brief focusing its next step's heading) or that happens while focus is in a
+ * form does not bring them back. Keyboard focus on a button itself brings them back. Wider
+ * screens keep them in place. `data-ready` marks the listeners as attached.
  */
 export default function FabDock({
   className,
@@ -66,14 +65,18 @@ export default function FabDock({
     const update = () => {
       frame = 0;
       const y = Math.max(0, window.scrollY);
+      // Every step, either way: a form where the buttons rest always sends them away.
+      if (node && formUnder(node)) {
+        last = y;
+        setAway(true);
+        return;
+      }
       if (Math.abs(y - last) < MIN_STEP) return;
       const down = y > last;
       last = y;
       const readerUp = !down && performance.now() - lastInput <= INPUT_WINDOW_MS;
       if (down && y > TOP_ZONE) setAway(true);
-      else if ((y <= TOP_ZONE || readerUp) && !inForm() && !(node && formUnder(node))) {
-        setAway(false);
-      }
+      else if (y <= TOP_ZONE || (readerUp && !inForm())) setAway(false);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
