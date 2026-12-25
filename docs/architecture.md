@@ -57,10 +57,17 @@ The final light design ([decisions/0014-final-light-3d-design.md](decisions/0014
 
 Every inner page has one procedural R3F model in its header (`components/three/models`), named in `models/keys.ts` so pages pick one without importing three:
 
-- `WebGLModel` shows the model's still SVG (`ModelStill`) until the visitor first scrolls, moves the pointer, or presses a key and the panel is near the viewport. Only then does `useQuality` probe WebGL and pick a tier, and only then is the 3D chunk (three, fiber, drei, and the models, through `ModelCanvas`) fetched. The canvas fades in over the still once its first frame is drawn. A visitor who never interacts sees the still drawing, which keeps WebGL out of every page-load measurement.
+- `WebGLModel` shows the model's still SVG (`ModelStill`) until the visitor first scrolls, moves the pointer, or presses a key (`useSceneIntent`) and the panel is near the viewport. Only then does `useQuality` probe WebGL and pick a tier, and only then is the 3D chunk (three, fiber, drei, and the models, through `ModelCanvas`) fetched. The canvas fades in over the still once its first frame is drawn. A visitor who never interacts sees the still drawing, which keeps WebGL out of every page-load measurement.
+- Phones and tablets (narrower than 768 px, or touch first: `STILL_ONLY_QUERY` in `useSceneIntent`, checked at each interaction, so a window widened later gets its 3D) keep the still drawing for good and never download three.js. The clients ring (`ClientsScene3D`) shows its cards in the scene's box, out of the tab order, until the ring is live: on phones for good, on desktops until the first interaction. The legal pages render the still drawing in the same panel without `WebGLModel`: their models never moved.
 - `ModelCanvas` renders on demand: 30 frames per second while the panel is on screen, one frame otherwise. Models animate through `useModelFrame`, which clamps the time step and, under reduced motion or for the static legal models, poses each model at time 0.
 - Colours come from the CSS tokens (`readModelPalette`), re-read on the `themechange` event the theme toggle dispatches, so a model follows the theme without remounting.
 - Any error inside a model drops the page to tier `none` (the still stays) through `SceneErrorBoundary`; a lost WebGL context does the same.
+
+## Analytics and the cookie banner
+
+PostHog (`src/lib/analytics.ts`) loads after the page, when the browser is idle, and only its slim build with the analytics extensions (`src/lib/posthog-client.ts`): autocapture and page views, heatmaps, dead clicks, and web vitals. The session recorder extension (`src/lib/posthog-recorder.ts`) is handed to PostHog only for a visitor who has accepted cookies, and only then does PostHog fetch the recording library itself, through `/gwr`.
+
+The cookie banner is in the server HTML, hidden. An inline script in the root layout's `<head>` (`src/lib/consent-script.ts`) reads the choice PostHog stored and sets `data-consent` on `<html>` before first paint: `ask` shows the banner in the first paint, `granted` and `denied` keep it hidden, and no attribute (analytics off, Do Not Track, Global Privacy Control) means there is nothing to ask. Until the banner has hydrated, the same script catches a tap on Accept or Decline and hides the banner; the client applies it once hydrated. A choice made before PostHog has loaded is kept and applied once it has, and nothing is sent before then; if another tab stored a different choice meanwhile, a Decline wins (an early Decline is written where PostHog reads it before it starts). Shown seconds later, after PostHog had loaded, the banner was the largest paint on a phone and so the page's LCP.
 
 ## Cache Components rules
 

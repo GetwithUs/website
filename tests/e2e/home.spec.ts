@@ -1,5 +1,17 @@
-import type { Request } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./support/test";
+
+/**
+ * Moves the pointer and scrolls for a few seconds: moves made before the page
+ * hydrates are not seen, so a visitor who keeps moving is what lets 3D load.
+ */
+async function keepInteracting(page: Page) {
+  for (let step = 0; step < 12; step += 1) {
+    await page.mouse.move(100 + (step % 2) * 200, 300);
+    await page.mouse.wheel(0, step % 2 ? -200 : 200);
+    await page.waitForTimeout(400);
+  }
+}
 
 test.describe("home", () => {
   test("renders the hero, the orbit of services, and every section", async ({ page }) => {
@@ -310,6 +322,62 @@ test.describe("service pages", () => {
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       expect(await page.content(), path).not.toContain("[OWNER:");
     }
+  });
+
+  test("a phone keeps the still drawing after scrolling: no three.js", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/services/web-development");
+    const panel = page.locator(".model-panel");
+    await expect(panel.locator(".model-still svg")).toBeAttached();
+    await keepInteracting(page);
+    // The canvas wrapper appears as soon as the 3D is allowed, before three.js arrives.
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(1500);
+    await expect(panel.locator(".model-canvas")).toHaveCount(0);
+    expect(await panel.getAttribute("data-live")).toBeNull();
+  });
+});
+
+test("a legal page shows its still drawing only, also after the first interaction", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  const panel = page.locator(".model-panel");
+  await expect(panel.locator(".model-still svg")).toBeAttached();
+  await keepInteracting(page);
+  // The canvas wrapper appears as soon as the 3D is allowed, before three.js arrives.
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1500);
+  await expect(panel.locator(".model-canvas")).toHaveCount(0);
+});
+
+test.describe("looping illustrations", () => {
+  const clip = (page: Page) => page.locator("figure:has(img[src$='03-build-test-deploy.webp'])");
+
+  test("show the poster, then play the video once on screen", async ({ page }) => {
+    await page.goto("/process");
+    await expect(clip(page).locator("img")).toBeAttached();
+    await expect(clip(page).locator("video")).toHaveCount(0);
+    await clip(page).scrollIntoViewIfNeeded();
+    const video = clip(page).locator("video");
+    await expect(video).toHaveAttribute("src", "/animations/03-build-test-deploy.mp4");
+    await expect
+      .poll(() => video.evaluate((el: HTMLVideoElement) => !el.paused && el.muted))
+      .toBe(true);
+  });
+
+  test("keep the poster under reduced motion and never load the video", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const videos: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith(".mp4")) videos.push(request.url());
+    });
+    await page.goto("/process");
+    await clip(page).scrollIntoViewIfNeeded();
+    await expect(clip(page).locator("img")).toBeVisible();
+    await page.waitForTimeout(1000);
+    await expect(clip(page).locator("video")).toHaveCount(0);
+    expect(videos).toEqual([]);
   });
 });
 

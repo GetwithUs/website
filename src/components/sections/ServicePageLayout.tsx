@@ -25,34 +25,54 @@ import { toolsIn } from "@/content/tools";
 import type { ServicePage, ServiceSlug } from "@/content/types";
 import { breadcrumbJsonLd, faqJsonLd, serviceJsonLd } from "@/lib/json-ld";
 import { cn } from "@/lib/cn";
-import AnimatedGif from "@/components/ui/AnimatedGif";
+import LoopVideo from "@/components/ui/LoopVideo";
+
+/** A looping animation in public/animations: `<name>.mp4` and its poster `<name>.webp`. */
+type ServiceAnimation = { name: string; width: number; height: number; caption: string };
+type ServiceAnimations = { whatYouGet?: ServiceAnimation; howWeWork?: ServiceAnimation };
 
 /**
- * Per-slug GIFs shown inside the service page content.
+ * Per-slug animations shown inside the service page content.
  * whatYouGet = shown after the tick list, howWeWork = shown after the stepper.
- * Only slugs that have a GIF get one; others render nothing.
+ * Only slugs that have an animation get one; others render nothing.
  */
-const SERVICE_GIFS: Partial<Record<ServiceSlug, {
-  whatYouGet?: { src: string; caption: string };
-  howWeWork?: { src: string; caption: string };
-}>> = {
+const SERVICE_ANIMATIONS: Partial<Record<ServiceSlug, ServiceAnimations>> = {
   "web-development": {
     whatYouGet: {
-      src: "/animations/01-code-to-live-page.gif",
+      name: "01-code-to-live-page",
+      width: 480,
+      height: 360,
       caption: "From written code to a live, indexed website.",
     },
     howWeWork: {
-      src: "/animations/02-responsive-design.gif",
+      name: "02-responsive-design",
+      width: 800,
+      height: 450,
       caption: "Every layout tested across desktop, tablet and mobile.",
     },
   },
   "app-development": {
     whatYouGet: {
-      src: "/animations/04-ui-components.gif",
+      name: "04-ui-components",
+      width: 800,
+      height: 450,
       caption: "Buttons, toggles, cards: every component built and tested.",
     },
   },
 };
+
+function ServiceLoop({ animation }: { animation: ServiceAnimation }) {
+  return (
+    <LoopVideo
+      src={`/animations/${animation.name}.mp4`}
+      poster={`/animations/${animation.name}.webp`}
+      width={animation.width}
+      height={animation.height}
+      caption={animation.caption}
+      className="mx-auto mt-10 max-w-[640px]"
+    />
+  );
+}
 
 /** Each service's signature model in the page header. */
 const MODELS: Record<ServiceSlug, ModelKey> = {
@@ -239,7 +259,7 @@ export default function ServicePageLayout({ page }: { page: ServicePage }) {
   const faqs = page.faqs.filter((faq) => isFilled(faq.question) && isFilled(faq.answer));
   const model = MODELS[page.slug];
   const startHref = `/start?service=${page.slug}`;
-  const gifConfig = SERVICE_GIFS[page.slug];
+  const animations = SERVICE_ANIMATIONS[page.slug];
 
   return (
     <>
@@ -264,15 +284,7 @@ export default function ServicePageLayout({ page }: { page: ServicePage }) {
       <ServiceDemo page={page} />
       <Block id="what-you-get" title="What you get">
         <TickList items={page.whatYouGet.filter(isFilled)} />
-        {gifConfig?.whatYouGet ? (
-          <AnimatedGif
-            src={gifConfig.whatYouGet.src}
-            width={960}
-            height={540}
-            caption={gifConfig.whatYouGet.caption}
-            className="mt-10 mx-auto max-w-[640px]"
-          />
-        ) : null}
+        {animations?.whatYouGet ? <ServiceLoop animation={animations.whatYouGet} /> : null}
       </Block>
       {page.note?.placement === "afterWhatYouGet" ? <Note page={page} /> : null}
       {page.slug === "web-development" ? (
@@ -280,15 +292,7 @@ export default function ServicePageLayout({ page }: { page: ServicePage }) {
       ) : null}
       <Block id="how-we-work" title="How we work on this" soft>
         <MiniStepper steps={page.howWeWork.filter(isFilled)} />
-        {gifConfig?.howWeWork ? (
-          <AnimatedGif
-            src={gifConfig.howWeWork.src}
-            width={960}
-            height={540}
-            caption={gifConfig.howWeWork.caption}
-            className="mt-10 mx-auto max-w-[640px]"
-          />
-        ) : null}
+        {animations?.howWeWork ? <ServiceLoop animation={animations.howWeWork} /> : null}
       </Block>
       <Block id="tools" title="Tools we use">
         <ToolChips items={page.tools} />

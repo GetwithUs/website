@@ -1,6 +1,6 @@
 import { ArrowRight, CalendarDays, MessageSquare } from "lucide-react";
 import type { CSSProperties } from "react";
-import AnimatedGif from "@/components/ui/AnimatedGif";
+import LoopVideo from "@/components/ui/LoopVideo";
 import DeferredForm from "@/components/forms/DeferredForm";
 import FormPreview from "@/components/forms/FormPreview";
 import TrackedLink from "@/components/layout/TrackedLink";
@@ -117,10 +117,11 @@ export default function ContactPage() {
             {/* What happens next */}
             <div className="rounded-[20px] border border-line bg-card p-6 shadow-soft">
               <h2 className="type-h4 text-ink">What happens after you send</h2>
-              <AnimatedGif
-                src="/animations/05-visitor-uses-website.gif"
-                width={960}
-                height={540}
+              <LoopVideo
+                src="/animations/05-visitor-uses-website.mp4"
+                poster="/animations/05-visitor-uses-website.webp"
+                width={800}
+                height={450}
                 className="mt-5 mb-1"
               />
               <ol className="mt-5 grid gap-5">

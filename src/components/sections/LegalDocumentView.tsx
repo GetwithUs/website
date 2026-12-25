@@ -2,7 +2,6 @@ import PageHero from "@/components/sections/PageHero";
 import ReadingProgress from "@/components/sections/ReadingProgress";
 import type { ModelKey } from "@/components/three/models/keys";
 import ModelStill from "@/components/three/ModelStill";
-import WebGLModel from "@/components/three/WebGLModel";
 import Container from "@/components/ui/Container";
 import Prose from "@/components/ui/Prose";
 import type { LegalDocument } from "@/content/types";
@@ -12,6 +11,10 @@ import { formatDate } from "@/lib/dates";
  * A legal page: a still shield or document model beside the heading, the
  * last-updated date, a sticky table of contents on desktop, the text, and a
  * reading progress bar. No other motion on legal text.
+ *
+ * The model is the still drawing only, in the same panel WebGLModel uses. Its
+ * 3D version never moved either (STATIC_MODELS), so loading three.js for it
+ * cost a desktop reader about 270 KB of gzipped script for nothing they could see.
  */
 export default function LegalDocumentView({
   document,
@@ -38,11 +41,14 @@ export default function LegalDocumentView({
           </>
         }
         visual={
-          <WebGLModel
-            model={model}
-            still={<ModelStill model={model} />}
-            className="w-full max-w-[460px] justify-self-center lg:justify-self-end"
-          />
+          <div
+            aria-hidden="true"
+            className="model-panel w-full max-w-[460px] justify-self-center lg:justify-self-end"
+          >
+            <div className="model-still">
+              <ModelStill model={model} />
+            </div>
+          </div>
         }
       />
       <section aria-label="Full text" className="py-16 md:py-20">

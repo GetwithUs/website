@@ -8,6 +8,7 @@ const publicEnv = vi.hoisted(() => ({
 vi.mock("@/config/public-env", () => ({ publicEnv }));
 
 const posthog = vi.hoisted(() => ({
+  config: { __extensionClasses: {} as Record<string, unknown> },
   init: vi.fn(),
   capture: vi.fn(),
   identify: vi.fn(),
@@ -18,7 +19,18 @@ const posthog = vi.hoisted(() => ({
   opt_out_capturing: vi.fn(),
   get_explicit_consent_status: vi.fn((): "pending" | "granted" | "denied" => "pending"),
 }));
-vi.mock("posthog-js", () => ({ default: posthog }));
+// Stand-ins for PostHog's extension classes: the parts of the SDK the site downloads.
+const extensions = vi.hoisted(() => ({
+  AnalyticsExtensions: { autocapture: class Autocapture {}, heatmaps: class Heatmaps {} },
+  SessionReplayExtensions: { sessionRecording: class SessionRecording {} },
+}));
+vi.mock("@/lib/posthog-client", () => ({
+  posthog,
+  AnalyticsExtensions: extensions.AnalyticsExtensions,
+}));
+vi.mock("@/lib/posthog-recorder", () => ({
+  SessionReplayExtensions: extensions.SessionReplayExtensions,
+}));
 
 type Analytics = typeof AnalyticsModule;
 type Event = {
@@ -28,6 +40,7 @@ type Event = {
   timestamp?: Date;
 };
 type InitOptions = {
+  __extensionClasses: Record<string, unknown>;
   cookieless_mode: string;
   capture_heatmaps: boolean;
   opt_out_capturing_by_default: boolean;
@@ -52,21 +65,46 @@ function goTo(path: string) {
   location.pathname = new URL(location.href).pathname;
 }
 
-/** A fresh copy of the module (its state is per page load), started in a browser that is already idle. */
-async function startFresh(): Promise<Analytics> {
+/** What the script in <head> found (src/lib/consent-script.ts): data-consent on <html>. */
+let storedChoice: string | null = null;
+/** The stand-in window, where the <head> script leaves a tap it caught before hydration. */
+let browserWindow: Record<string, unknown> = {};
+const localStorage = vi.hoisted(() => ({ setItem: vi.fn() }));
+const setAttribute = vi.hoisted(() => vi.fn());
+
+/** A fresh copy of the module (its state is per page load), before PostHog has loaded. */
+async function loadFresh(): Promise<Analytics> {
   vi.resetModules();
-  const analytics = await import("@/lib/analytics");
+  return import("@/lib/analytics");
+}
+
+/** A fresh copy of the module, started in a browser that is already idle. */
+async function startFresh(): Promise<Analytics> {
+  const analytics = await loadFresh();
   analytics.startAnalytics();
   await vi.waitFor(() => expect(posthog.init).toHaveBeenCalled());
   return analytics;
 }
 
+/** The order PostHog's methods were first called in. */
+const callOrder = (...mocks: { mock: { invocationCallOrder: number[] } }[]) =>
+  mocks.map((mock) => mock.mock.invocationCallOrder[0]);
+
 const initOptions = () => posthog.init.mock.calls[0][1] as InitOptions;
 
 beforeEach(() => {
   goTo("/contact");
-  vi.stubGlobal("document", { readyState: "complete" });
-  vi.stubGlobal("window", { requestIdleCallback: (run: () => void) => run(), location });
+  storedChoice = null;
+  vi.stubGlobal("document", {
+    readyState: "complete",
+    documentElement: {
+      getAttribute: (name: string) => (name === "data-consent" ? storedChoice : null),
+      setAttribute,
+    },
+  });
+  browserWindow = { requestIdleCallback: (run: () => void) => run(), location };
+  vi.stubGlobal("window", browserWindow);
+  vi.stubGlobal("localStorage", localStorage);
   vi.stubGlobal("navigator", {});
 });
 
@@ -76,6 +114,7 @@ afterEach(() => {
   publicEnv.posthogKey = "phc_test";
   posthog.get_explicit_consent_status.mockImplementation(() => "pending");
   posthog.get_property.mockImplementation(() => undefined);
+  posthog.init.mockImplementation(() => undefined);
 });
 
 describe("analytics", () => {
@@ -146,9 +185,9 @@ describe("analytics", () => {
     analytics.subscribeConsent(changes);
 
     analytics.chooseConsent(true);
-    expect(posthog.opt_in_capturing).toHaveBeenCalled();
-    expect(posthog.set_config).toHaveBeenLastCalledWith({ capture_heatmaps: true });
     expect(analytics.getConsent()).toEqual({ status: "granted", open: false });
+    await vi.waitFor(() => expect(posthog.opt_in_capturing).toHaveBeenCalled());
+    expect(posthog.set_config).toHaveBeenLastCalledWith({ capture_heatmaps: true });
 
     analytics.openConsentSettings();
     expect(analytics.getConsent()).toEqual({ status: "granted", open: true });
@@ -352,5 +391,157 @@ describe("analytics", () => {
     expect(Object.keys(sent?.properties.$heatmap_data as object)).toEqual([
       "https://getwithus.in/start?email=***************",
     ]);
+  });
+
+  it("downloads PostHog's slim build with the analytics parts, and no recorder before consent", async () => {
+    await startFresh();
+    expect(initOptions().__extensionClasses).toEqual(extensions.AnalyticsExtensions);
+    expect(initOptions().__extensionClasses).not.toHaveProperty("sessionRecording");
+  });
+
+  it("adds the recorder on Accept, before opting in, so recording can start", async () => {
+    const analytics = await startFresh();
+    analytics.chooseConsent(true);
+    await vi.waitFor(() => expect(posthog.opt_in_capturing).toHaveBeenCalled());
+    expect(posthog.set_config).toHaveBeenCalledWith({
+      __extensionClasses: expect.objectContaining(extensions.SessionReplayExtensions),
+    });
+    const [addRecorder, optIn] = callOrder(posthog.set_config, posthog.opt_in_capturing);
+    expect(addRecorder).toBeLessThan(optIn);
+  });
+
+  it("records a visitor who accepted on an earlier visit from the start", async () => {
+    storedChoice = "granted";
+    posthog.get_explicit_consent_status.mockImplementation(() => "granted");
+    await startFresh();
+    expect(initOptions().__extensionClasses).toEqual({
+      ...extensions.AnalyticsExtensions,
+      ...extensions.SessionReplayExtensions,
+    });
+  });
+
+  it("opens the banner before PostHog loads when no choice is stored", async () => {
+    storedChoice = "ask";
+    const analytics = await loadFresh();
+    expect(analytics.getConsent()).toEqual({ status: "pending", open: true });
+
+    storedChoice = "denied";
+    expect((await loadFresh()).getConsent()).toEqual({ status: "unavailable", open: false });
+  });
+
+  it.each([
+    [true, "granted"],
+    [false, "denied"],
+  ] as const)(
+    "keeps a choice made before PostHog loads (accept: %s), sending nothing until it has",
+    async (accept, status) => {
+      storedChoice = "ask";
+      const analytics = await loadFresh();
+      analytics.track("form_started", { form: "contact" });
+      analytics.chooseConsent(accept);
+      expect(analytics.getConsent()).toEqual({ status, open: false });
+      expect(posthog.init).not.toHaveBeenCalled();
+
+      analytics.startAnalytics();
+      const chosen = accept ? posthog.opt_in_capturing : posthog.opt_out_capturing;
+      await vi.waitFor(() => expect(chosen).toHaveBeenCalled());
+      expect(accept ? posthog.opt_out_capturing : posthog.opt_in_capturing).not.toHaveBeenCalled();
+      // The event from before the choice goes out first, as it would have then (no cookies).
+      const [captured, applied] = callOrder(posthog.capture, chosen);
+      expect(captured).toBeLessThan(applied);
+      expect(analytics.getConsent()).toEqual({ status, open: false });
+    },
+  );
+
+  it("never lets a slower Accept override a Decline that came after it", async () => {
+    const analytics = await startFresh();
+    analytics.chooseConsent(true);
+    analytics.chooseConsent(false);
+    await vi.waitFor(() => expect(posthog.opt_out_capturing).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(posthog.opt_in_capturing).not.toHaveBeenCalled();
+    expect(analytics.getConsent()).toEqual({ status: "denied", open: false });
+  });
+
+  it("closes the banner when PostHog cannot load", async () => {
+    storedChoice = "ask";
+    posthog.init.mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const analytics = await startFresh();
+    await vi.waitFor(() =>
+      expect(analytics.getConsent()).toEqual({ status: "unavailable", open: false }),
+    );
+  });
+
+  it("lets a Decline on this page win over an Accept another tab stored before PostHog loaded", async () => {
+    storedChoice = "ask";
+    const analytics = await loadFresh();
+    analytics.chooseConsent(false);
+    // Meanwhile the visitor accepted in another tab: PostHog would read "granted".
+    posthog.get_explicit_consent_status.mockImplementation(() => "granted");
+    analytics.startAnalytics();
+    await vi.waitFor(() => expect(posthog.opt_out_capturing).toHaveBeenCalled());
+    // The Decline is stored where PostHog reads it before PostHog starts, so it starts declined.
+    expect(localStorage.setItem).toHaveBeenCalledWith("__ph_opt_in_out_phc_test", "0");
+    const [stored, started] = callOrder(localStorage.setItem, posthog.init);
+    expect(stored).toBeLessThan(started);
+    expect(initOptions().__extensionClasses).not.toHaveProperty("sessionRecording");
+    expect(posthog.opt_in_capturing).not.toHaveBeenCalled();
+    expect(posthog.set_config).not.toHaveBeenCalledWith({ capture_heatmaps: true });
+    expect(analytics.getConsent()).toEqual({ status: "denied", open: false });
+  });
+
+  it("keeps a Decline another tab stored over an Accept made here before PostHog loaded", async () => {
+    storedChoice = "ask";
+    const analytics = await loadFresh();
+    analytics.chooseConsent(true);
+    posthog.get_explicit_consent_status.mockImplementation(() => "denied");
+    analytics.startAnalytics();
+    await vi.waitFor(() => expect(posthog.opt_out_capturing).toHaveBeenCalled());
+    expect(posthog.opt_in_capturing).not.toHaveBeenCalled();
+    expect(analytics.getConsent()).toEqual({ status: "denied", open: false });
+  });
+
+  it("applies a tap the <head> script caught before this module loaded", async () => {
+    storedChoice = "ask";
+    browserWindow.__gwConsentChoice = "decline";
+    const analytics = await loadFresh();
+    expect(analytics.getConsent()).toEqual({ status: "denied", open: false });
+    expect(browserWindow.__gwConsentChoice).toBeUndefined();
+    analytics.startAnalytics();
+    await vi.waitFor(() => expect(posthog.opt_out_capturing).toHaveBeenCalled());
+    expect(posthog.opt_in_capturing).not.toHaveBeenCalled();
+  });
+
+  it("applies a tap caught after this module loaded once the banner hydrates, then hands over", async () => {
+    storedChoice = "ask";
+    const analytics = await loadFresh();
+    expect(analytics.getConsent()).toEqual({ status: "pending", open: true });
+    browserWindow.__gwConsentChoice = "accept";
+    analytics.pickUpEarlyClick();
+    expect(analytics.getConsent()).toEqual({ status: "granted", open: false });
+    expect(setAttribute).toHaveBeenCalledWith("data-consent-ready", "");
+    expect(posthog.init).not.toHaveBeenCalled();
+  });
+
+  it("counts a tap once when both React and the <head> script report it", async () => {
+    // A tap during hydration can reach the banner's onClick and the <head> script's listener.
+    storedChoice = "ask";
+    const analytics = await startFresh();
+    browserWindow.__gwConsentChoice = "decline";
+    analytics.chooseConsent(false);
+    analytics.pickUpEarlyClick();
+    expect(posthog.opt_out_capturing).toHaveBeenCalledTimes(1);
+    expect(posthog.set_config).toHaveBeenCalledTimes(1);
+
+    // An Accept reported twice also opts in once.
+    analytics.openConsentSettings();
+    browserWindow.__gwConsentChoice = "accept";
+    analytics.chooseConsent(true);
+    analytics.pickUpEarlyClick();
+    await vi.waitFor(() => expect(posthog.opt_in_capturing).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(posthog.opt_in_capturing).toHaveBeenCalledTimes(1);
   });
 });
