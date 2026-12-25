@@ -74,6 +74,7 @@ export default function LoopVideo({
           <video
             ref={video}
             src={src}
+            poster={poster}
             width={width}
             height={height}
             muted
@@ -82,7 +83,8 @@ export default function LoopVideo({
             preload="auto"
             disablePictureInPicture
             disableRemotePlayback
-            className="absolute inset-0 size-full"
+            // iOS in Low Power Mode may draw a play button over a muted inline video.
+            className="absolute inset-0 size-full [&::-webkit-media-controls-start-playback-button]:hidden"
           />
         ) : null}
       </div>
