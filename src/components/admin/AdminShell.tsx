@@ -20,7 +20,7 @@ type AdminShellProps = { email: string; unreadCount: number; children: ReactNode
 /** The admin frame: left navigation, a header with the unread bell and account menu, and the page. */
 export default function AdminShell({ email, unreadCount, children }: AdminShellProps) {
   return (
-    <div className="grid min-h-svh md:grid-cols-[220px_minmax(0,1fr)]">
+    <div className="grid min-h-svh max-md:content-start md:grid-cols-[220px_minmax(0,1fr)]">
       <aside
         aria-label="Admin sidebar"
         className="border-b border-line bg-card md:border-r md:border-b-0"
@@ -29,7 +29,8 @@ export default function AdminShell({ email, unreadCount, children }: AdminShellP
           <Logo size="md" href="/admin" />
         </div>
         <nav aria-label="Admin" className="px-3 pb-4">
-          <ul className="flex gap-1 md:grid">
+          {/* Wraps on phones: one row of five links would make every admin page wider than the screen. */}
+          <ul className="flex flex-wrap gap-1 md:grid">
             {nav.map((item) => (
               <li key={item.href}>
                 <Link
