@@ -113,12 +113,12 @@ Vercel for the app, Neon for Postgres, Resend for email. In short: create the Ne
 Every merge to `main` deploys, but nothing applies migrations on its own. Production migrations run from GitHub Actions, so production credentials never sit on a laptop: **Migrate production database** (`.github/workflows/db-migrate.yml`) runs `pnpm db:migrate` against the `DATABASE_URL` secret of the `production` environment.
 
 - When: after merging a pull request that adds a file to `src/server/db/migrations`. Write migrations so the code already live keeps working with the new schema (add columns and tables first, remove old ones in a later change), because Vercel may deploy before or after the migration runs.
-- How: Actions, Migrate production database, Run workflow, branch `main` (runs from any other branch are skipped). A required reviewer approves the run, and the log ends with "migrations applied successfully".
+- How: Actions, Migrate production database, Run workflow, branch `main` (runs from any other branch are skipped). A required reviewer approves the run, and the log ends with "migrations applied successfully". drizzle-kit prints nothing for a wrong password or a missing database: a bare "exit code 1" after "applying migrations" usually means the `DATABASE_URL` secret is wrong.
 - Owner setup, once: in Settings, Environments, create `production`; add **Required reviewers**; limit **Deployment branches and tags** to `main`; add the environment secret `DATABASE_URL` with the production branch's direct (unpooled) Neon connection string for the owner role. Paste it as Neon shows it: `drizzle.config.ts` drops the `channel_binding=require` at its end, which the migration tool's driver would otherwise send to the server as a setting it refuses. Keep production database credentials only there and in Vercel.
 
 ### Backups and error alerts
 
-- **Database backup** (`.github/workflows/db-backup.yml`) dumps the database every night, encrypts the dump with age, and keeps it as a 30-day artifact. It needs a `BACKUP_DATABASE_URL` secret (a read-only role) and a `BACKUP_AGE_RECIPIENT` variable (the public key); until then it skips with a notice. Setup, restore, and the Vercel Blob images: [docs/restore.md](docs/restore.md).
+- **Database backup** (`.github/workflows/db-backup.yml`) dumps the database every night, encrypts the dump with age, and keeps it as a 30-day artifact. It needs a `BACKUP_DATABASE_URL` secret (a read-only role) in a `backup` environment limited to `main`, and a `BACKUP_AGE_RECIPIENT` variable (the public key); until then it skips with a notice. Setup, restore, and the Vercel Blob images: [docs/restore.md](docs/restore.md).
 - Server errors are logged as one JSON line each, and posted to `ERROR_ALERT_WEBHOOK_URL` when it is set: [docs/architecture.md](docs/architecture.md#error-tracking).
 
 ## Documentation

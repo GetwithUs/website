@@ -5,9 +5,10 @@ name: Database backup
 # download the artifacts of a public repository. Only the holder of the private key
 # can read it. Setup, restore and the Neon restore window: docs/restore.md.
 #
-# Needs a BACKUP_DATABASE_URL secret (a read-only role, direct connection) and a
-# BACKUP_AGE_RECIPIENT variable or secret (age public keys, one per line). Without
-# them every run is skipped with a notice instead of failing.
+# Needs a BACKUP_DATABASE_URL secret (a read-only role, direct connection) in the "backup"
+# environment, whose deployments are limited to main, and a BACKUP_AGE_RECIPIENT variable
+# (age public keys, one per line). Without them every run is skipped with a notice
+# instead of failing.
 
 on:
   schedule:
@@ -23,33 +24,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  settings:
-    runs-on: ubuntu-latest
-    outputs:
-      ready: ${{ steps.check.outputs.ready }}
-    steps:
-      - id: check
-        env:
-          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
-          RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENT || secrets.BACKUP_AGE_RECIPIENT }}
-        run: |
-          missing=""
-          if [ -z "$DATABASE_URL" ]; then missing="the BACKUP_DATABASE_URL secret"; fi
-          if [ -z "$RECIPIENTS" ]; then
-            missing="${missing:+$missing and }the BACKUP_AGE_RECIPIENT variable"
-          fi
-          if [ -n "$missing" ]; then
-            echo "::notice title=Database backup skipped::Set $missing in Settings, Secrets and variables, Actions (see docs/restore.md)."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-
   backup:
-    needs: settings
-    if: needs.settings.outputs.ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The secret can read every lead, so it lives in an environment that only main may use
+    # (environment secrets reach only jobs that name the environment). Each run is recorded
+    # as a deployment to "backup".
+    environment: backup
     # pg_dump refuses a server newer than itself. The official image's client (18) reads
     # any older server, whichever version the Neon project was created with.
     container: postgres:18
@@ -57,9 +38,30 @@ jobs:
       run:
         shell: bash
     steps:
+      - id: settings
+        name: Check the settings
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENT || secrets.BACKUP_AGE_RECIPIENT }}
+        run: |
+          missing=""
+          if [ -z "$DATABASE_URL" ]; then
+            missing="the BACKUP_DATABASE_URL secret in the backup environment (Settings, Environments)"
+          fi
+          if [ -z "$RECIPIENTS" ]; then
+            missing="${missing:+$missing and }the BACKUP_AGE_RECIPIENT variable"
+          fi
+          if [ -n "$missing" ]; then
+            echo "::notice title=Database backup skipped::Set $missing; see docs/restore.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # A pinned age release, checked against its SHA-256: Debian's package is older and
       # cannot encrypt to the post-quantum keys that age-keygen now makes by default.
       - name: Install age
+        if: steps.settings.outputs.ready == 'true'
         env:
           AGE_VERSION: v1.4.0
           AGE_SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
@@ -73,6 +75,7 @@ jobs:
           age --version
 
       - name: Dump, check and encrypt
+        if: steps.settings.outputs.ready == 'true'
         env:
           DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
           RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENT || secrets.BACKUP_AGE_RECIPIENT }}
@@ -85,12 +88,15 @@ jobs:
 
           # libpq errors can quote part of a malformed URL (an unencoded password), and
           # GitHub masks only the whole secret, so the error text is never printed: only
-          # which kind of failure it was.
-          if ! server=$(psql "$DATABASE_URL" -XAtc "select current_setting('server_version')" 2> "$connect_error"); then
+          # which kind of failure it was. -w: never wait for a password prompt.
+          if ! server=$(psql -w "$DATABASE_URL" -XAtc "select current_setting('server_version')" 2> "$connect_error"); then
             case "$(cat "$connect_error")" in
               *"password authentication failed"*) reason="wrong password, or no such role" ;;
-              *"does not exist"*) reason="database or role missing" ;;
-              *"could not translate host name"*) reason="host not resolved" ;;
+              *"no password supplied"*) reason="no password in the URL" ;;
+              *"root certificate file"*)
+                reason="TLS root certificate not found (with sslmode=verify-full, add sslrootcert=system)" ;;
+              *'database "'*'" does not exist'* | *'role "'*'" does not exist'*) reason="database or role missing" ;;
+              *"could not translate host name"*) reason="host not resolved, or an unencoded @ in the password" ;;
               *"not allowed"*) reason="refused by an IP allow list" ;;
               *"Connection refused"* | *"timeout expired"* | *"timed out"* | *"Network is unreachable"* | *"No route to host"* | *"closed the connection unexpectedly"*)
                 reason="server unreachable" ;;
@@ -105,16 +111,16 @@ jobs:
           rm -f "$connect_error"
           echo "Server $server"
 
-          pg_dump --format=custom --no-owner --no-privileges --file="$plain" "$DATABASE_URL"
+          pg_dump -w --format=custom --no-owner --no-privileges --file="$plain" "$DATABASE_URL"
           # A dump that cannot be read, or holds nothing, fails tonight, not on the day it is
           # needed. --list reads only the table of contents (grep -c exits 1 on a count of 0);
           # the second pg_restore reads every row, so a truncated file fails too.
-          objects=$(pg_restore --list "$plain" | grep -cv '^;') || {
+          objects=$(pg_restore -w --list "$plain" | grep -cv '^;') || {
             echo "::error::pg_restore could not read the dump or it holds no objects; check the database in BACKUP_DATABASE_URL."
             exit 1
           }
           echo "Objects in the dump: $objects"
-          pg_restore --file=/dev/null "$plain" || {
+          pg_restore -w --file=/dev/null "$plain" || {
             echo "::error::pg_restore could not read the whole dump; it is damaged or incomplete."
             exit 1
           }
@@ -134,6 +140,7 @@ jobs:
           ls -l backup
 
       - uses: actions/upload-artifact@v7
+        if: steps.settings.outputs.ready == 'true'
         with:
           name: db-backup-${{ github.run_id }}
           path: backup/*.dump.age

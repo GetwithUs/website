@@ -48,7 +48,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public, drizzle GRANT SELECT ON SEQUENCES TO 
 
 Do not create this role on the Neon Roles page: roles made there can write. The role can read every row (that is the point) but cannot change anything; a write fails with "cannot execute ... in a read-only transaction". If a migration is ever run as a different role, repeat the two `GRANT SELECT ON ALL` lines after it, or the next backup fails with "permission denied" and says which table.
 
-**2. The connection string.** In Neon, Connect, pick the production branch, the `neondb` database, the `backup_reader` role, and turn **Connection pooling off**: `pg_dump` needs a direct connection, so the host must not contain `-pooler`. Add it to GitHub as a repository secret: Settings, Secrets and variables, Actions, New repository secret, name `BACKUP_DATABASE_URL`. It looks like `postgresql://backup_reader:...@ep-....neon.tech/neondb?sslmode=require&channel_binding=require`. If the password has any character other than letters and digits, percent-encode it in the URL (`/` becomes `%2F`, `@` becomes `%40`, `+` becomes `%2B`, and so on): an unencoded one breaks the URL, and Postgres's error message can quote part of the password. For that reason the workflow does not print the error when it cannot connect; try the same URL with `psql` on your computer to see it.
+**2. The connection string.** In Neon, Connect, pick the production branch, the `neondb` database, the `backup_reader` role, and turn **Connection pooling off**: `pg_dump` needs a direct connection, so the host must not contain `-pooler`. Store it in a GitHub **environment**, not as a repository secret: this role can read every lead, and a repository secret is open to any workflow on any branch that a collaborator pushes. In Settings, Environments, create the environment `backup`; under **Deployment branches and tags** choose Selected branches and add `main`; add no required reviewers (a nightly run cannot wait for approval); then add the environment secret `BACKUP_DATABASE_URL`. That limit only helps while `main` itself is protected (changes only through reviewed pull requests), which is a separate open item. Each run is listed as a deployment to `backup`. The URL looks like `postgresql://backup_reader:...@ep-....neon.tech/neondb?sslmode=require&channel_binding=require`. If the password has any character other than letters and digits, percent-encode it in the URL (`/` becomes `%2F`, `@` becomes `%40`, `+` becomes `%2B`, and so on): an unencoded one breaks the URL, and Postgres's error message can quote part of the password. For that reason the workflow does not print the error when it cannot connect; try the same URL with `psql` on your computer to see it.
 
 **3. An age key pair.** On your own computer, install age (`winget install FiloSottile.age`, `brew install age`, or a release from [github.com/FiloSottile/age](https://github.com/FiloSottile/age/releases)) and run:
 
@@ -56,7 +56,7 @@ Do not create this role on the Neon Roles page: roles made there can write. The 
 age-keygen -o getwithus-backup-key.txt
 ```
 
-It prints the public key (`age1...`; with a current age it is a long post-quantum `age1pq1...` key, which the workflow supports). Add the public key as a repository **variable** (Settings, Secrets and variables, Actions, Variables, New repository variable) named `BACKUP_AGE_RECIPIENT`. It is not secret, so a variable is fine; a secret with that name works too. To let a second person decrypt, put both public keys in the variable, one per line.
+It prints the public key (`age1...`; with a current age it is a long post-quantum `age1pq1...` key, which the workflow supports). Add the public key as a **variable** named `BACKUP_AGE_RECIPIENT`, either on the repository (Settings, Secrets and variables, Actions, Variables) or on the `backup` environment. It is not secret, so a variable is fine; a secret with that name works too. To let a second person decrypt, put both public keys in the variable, one per line.
 
 The file `getwithus-backup-key.txt` is the private key, the only way to read any backup. Keep it:
 
@@ -64,7 +64,7 @@ The file `getwithus-backup-key.txt` is the private key, the only way to read any
 - on one offline copy (a USB drive kept somewhere safe),
 - never in this repository, in GitHub or Vercel settings, in a chat, or in a synced folder such as OneDrive.
 
-If it is lost, every existing backup is unreadable: make a new pair, replace the variable, and run the workflow. If it leaks, do the same, delete the old artifacts (Actions, each Database backup run, Artifacts), and rotate the `backup_reader` password (`ALTER ROLE backup_reader PASSWORD '...'`, then update the secret).
+If it is lost, every existing backup is unreadable: make a new pair, replace the variable, and run the workflow. If it leaks, do the same, delete the old artifacts (Actions, each Database backup run, Artifacts), and rotate the `backup_reader` password (`ALTER ROLE backup_reader PASSWORD '...'`, then update the secret in the `backup` environment).
 
 **4. Check it.** Run the workflow by hand (Actions, Database backup, Run workflow). The log shows the `pg_dump` and server versions and the number of objects in the dump, and the run has a `db-backup-<id>` artifact. Then do a test restore (below).
 
@@ -88,7 +88,7 @@ age --decrypt --identity getwithus-backup-key.txt --output getwithus.dump backup
 pg_restore --list getwithus.dump | head -20
 ```
 
-`getwithus.dump` is the plain database, with every lead's name, email and message: delete it as soon as the restore is done.
+`getwithus.dump`, and `restore.sql` if you use the Postgres 16 path below, are the plain database, with every lead's name, email and message: delete them as soon as the restore is done.
 
 ### Restore into a Neon branch
 
@@ -103,13 +103,13 @@ Use this both for a test restore and for a real one; only the last step differs.
    pg_restore --no-owner --no-privileges --exit-on-error --dbname "postgresql://neondb_owner:...@ep-....neon.tech/restore_check?sslmode=require" getwithus.dump
    ```
 
-   On Postgres 16 that stops at once: `pg_restore` 18 always starts with `SET transaction_timeout = 0;`, a setting that only exists from 17 (and `pg_restore` 16 cannot read an archive made by 18). Instead, have `pg_restore` write the restore as SQL, drop that one line, and run the rest with the Postgres 18 `psql` in a single transaction (in Git Bash or any shell with `grep`):
+   On Postgres 16 that stops at once: `pg_restore` 18 always starts with `SET transaction_timeout = 0;`, a setting that only exists from 17 (and `pg_restore` 16 cannot read an archive made by 18). Instead, have `pg_restore` write the restore to a SQL file, and only if it read the whole archive, load the file without that one line, with the Postgres 18 `psql`, in a single transaction (in Git Bash or any shell with `grep`):
 
    ```sh
-   pg_restore --no-owner --no-privileges -f - getwithus.dump | grep -v '^SET transaction_timeout' | psql -X -v ON_ERROR_STOP=1 --single-transaction "postgresql://neondb_owner:...@ep-....neon.tech/restore_check?sslmode=require"
+   pg_restore --no-owner --no-privileges -f restore.sql getwithus.dump && grep -v '^SET transaction_timeout' restore.sql | psql -X -v ON_ERROR_STOP=1 --single-transaction "postgresql://neondb_owner:...@ep-....neon.tech/restore_check?sslmode=require"
    ```
 
-   This second path was checked by restoring into Postgres 18 (every table and row count matched), not against a real Postgres 16 server, so compare the counts in the next step with care.
+   Do not pipe `pg_restore` straight into `psql`: if the archive is damaged, `pg_restore` stops part way, `psql` commits what arrived, and the command still reports success. With the file, a damaged archive stops at `pg_restore` and nothing is loaded, and any failed statement rolls the whole load back. This path was checked against a real Postgres 16 (16.15: identical tables, row counts and row hashes) and against 18. Delete `restore.sql` afterwards.
 
 5. Compare with production (run on both):
 
@@ -124,7 +124,7 @@ Use this both for a test restore and for a real one; only the last step differs.
 
    The counts can be a little behind production (the dump is from last night), never ahead.
 
-6. Test restore: delete the branch, delete `getwithus.dump`, and add a line to the table below. Real restore: point `DATABASE_URL` in Vercel (Production) at the restored database's **pooled** connection string, redeploy, and check the admin. If the restore went into a new project, also update the `DATABASE_URL` secret of the `production` GitHub environment (migrations) and repeat the one-time setup for backups there.
+6. Test restore: delete the branch, delete `getwithus.dump` (and `restore.sql`), and add a line to the table below. Real restore: point `DATABASE_URL` in Vercel (Production) at the restored database's **pooled** connection string, redeploy, and check the admin. If the restore went into a new project, also update the `DATABASE_URL` secret of the `production` GitHub environment (migrations), and repeat the one-time backup setup there (role, then the secret in the `backup` environment).
 
 Test a restore when the backup is first set up and then every three months. Separately, once a month, open Actions, Database backup and check that last night's run is green: artifacts expire after 30 days, and GitHub turns off scheduled workflows in a public repository after 60 days without activity in it (the page then shows a button to turn the workflow back on).
 
@@ -159,7 +159,7 @@ console.log(`${count} files saved in blob-backup/`);
 
 `blob-backup/` keeps each file's path (`blog/...`, `clients/...`). Git does not ignore it, so move it out of the repository straight away, zip it, and keep it with the other company files.
 
-To restore into a new Blob store, upload each file under the same path with `put(pathname, file, { access: "public", addRandomSuffix: false })` from `@vercel/blob` and the new store's token. The new store has a different host (`<id>.public.blob.vercel-storage.com`), so update the stored URLs, replacing the old host with the new one in `blog_posts.cover_image_url`, `blog_posts.content_markdown`, `clients.logo_url` and `clients.cover_image_url`, and update the store host wherever the site allows Blob images (the image and Content-Security-Policy settings in `next.config.ts`, and the URL checks for uploaded images).
+To restore into a new Blob store, upload each file under the same path with `put(pathname, file, { access: "public", addRandomSuffix: false })` from `@vercel/blob` and the new store's token. The new store has a different host (`<id>.public.blob.vercel-storage.com`), so update the stored URLs, replacing the old host with the new one in `blog_posts.cover_image_url`, `blog_posts.content_markdown`, `clients.logo_url` and `clients.cover_image_url`, and change `BLOB_STORE_HOST` in `src/config/blob.ts`, which the image optimizer, the Content-Security-Policy and the URL checks for uploaded images all read.
 
 ## Record
 
