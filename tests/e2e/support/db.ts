@@ -84,3 +84,20 @@ export async function createAdminSession(): Promise<string> {
   `;
   return token;
 }
+
+/** The id of a blog post or client by slug, for the admin API's delete routes. */
+export async function idBySlug(table: "blog_posts" | "clients", slug: string): Promise<string> {
+  const [row] = await sql()<{ id: string }[]>`select id from ${sql()(table)} where slug = ${slug}`;
+  if (!row) throw new Error(`no ${table} row with slug ${slug}`);
+  return row.id;
+}
+
+/**
+ * Sets what the admin form cannot: a fixed publish time, and an SEO title saved before the
+ * site trimmed the brand from it. Call before any page reads the post (reads are cached).
+ */
+export async function backdatePost(slug: string, publishedAt: string, seoTitle: string) {
+  await sql()`
+    update blog_posts set published_at = ${publishedAt}, seo_title = ${seoTitle} where slug = ${slug}
+  `;
+}

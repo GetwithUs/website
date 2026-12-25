@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Search } from "lucide-react";
+import { clientInitials } from "@/features/clients/initials";
 import type { ClientView } from "@/features/clients/types";
 import { cn } from "@/lib/cn";
 
@@ -123,7 +124,7 @@ export default function ClientsListView({ clients }: ClientsListViewProps) {
                     </div>
                   ) : (
                     <div className="grid size-12 place-items-center rounded-xl border border-line bg-bg-soft font-display text-lg font-bold text-ink">
-                      {client.name.slice(0, 2).toUpperCase()}
+                      {clientInitials(client.name)}
                     </div>
                   )}
 

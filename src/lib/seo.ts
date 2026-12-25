@@ -20,12 +20,30 @@ const defaultImage = {
   alt: `${site.name}: software your business runs on`,
 };
 
+const escapedName = site.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// One or more trailing "| GetwithUs" (or a hyphen, en dash or em dash before the name), in any
+// letter case and with any spacing around the separator.
+// The final \s* sits outside the repeated group: inside it, the spaces between repeats could be
+// split many ways, and a crafted title (runs of spaces between repeated names) would take
+// exponential time on every render.
+const trailingSiteName = new RegExp(`(?:\\s*[|\\-\\u2013\\u2014]\\s*${escapedName})+\\s*$`, "i");
+
+/**
+ * The title without a trailing "| GetwithUs" or "- GetwithUs" (also with an en or em dash;
+ * any case, any spacing, once or repeated), which the title template adds itself. Admin SEO
+ * titles often carry it already. The name anywhere else stays.
+ */
+export function withoutSiteName(title: string): string {
+  return title.replace(trailingSiteName, "").trim();
+}
+
 /**
  * Metadata for one page: a unique title and description, the canonical URL, and
  * Open Graph and Twitter fields with the default card unless the segment has its own.
+ * A title that already ends in the site name keeps only the one the template adds.
  */
 export function pageMetadata({
-  title,
+  title: rawTitle,
   description,
   path,
   absoluteTitle = false,
@@ -33,6 +51,7 @@ export function pageMetadata({
 }: PageMetadataInput): Metadata {
   // Omit the key entirely when the segment has its own image; even `images: undefined` hides it.
   const images = ownImage ? {} : { images: [defaultImage] };
+  const title = absoluteTitle ? rawTitle : withoutSiteName(rawTitle) || rawTitle;
   const fullTitle = absoluteTitle ? title : `${title} | ${site.name}`;
   return {
     title: absoluteTitle ? { absolute: title } : title,

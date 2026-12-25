@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useOnScreen } from "@/components/motion/useOnScreen";
 import SceneErrorBoundary from "@/components/three/SceneErrorBoundary";
+import { clientInitials } from "@/features/clients/initials";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 
 type ClientSceneCard = {
@@ -30,36 +31,59 @@ function hasWebGL2(): boolean {
   }
 }
 
-/** CSS fallback: grid of logo cards shown when WebGL is unavailable or the scene errors. */
-function SceneFallback({ clients }: { clients: ClientSceneCard[] }) {
+/**
+ * A ring of fewer cards than this reads as an empty dark box (one card drifting in 520 px),
+ * so below it the plain cards stand in for the scene.
+ */
+const MIN_RING_CLIENTS = 4;
+
+/**
+ * The plain cards: shown instead of the ring while there are too few clients for one, and
+ * when WebGL is unavailable or the scene errors. `hidden`: inside the scene's aria-hidden
+ * box, where the screen-reader list already links every client, so the cards take no focus.
+ */
+function SceneFallback({
+  clients,
+  hidden = false,
+}: {
+  clients: ClientSceneCard[];
+  hidden?: boolean;
+}) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4" role="list">
+    <ul
+      className="flex flex-wrap justify-center gap-3"
+      aria-label={hidden ? undefined : "Client list"}
+    >
       {clients.map((c) => (
-        <Link
-          key={c.slug}
-          href={`/clients/${c.slug}`}
-          role="listitem"
-          className="flex flex-col items-center gap-2 rounded-card border border-white/10 bg-white/5 p-4 text-center text-sm font-semibold text-white transition-colors hover:bg-white/10"
-        >
-          {c.logoUrl ? (
-            <div className="relative h-10 w-24">
-              <Image
-                src={c.logoUrl}
-                alt={c.name}
-                fill
-                unoptimized
-                className="object-contain opacity-80"
-              />
-            </div>
-          ) : (
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-teal-800 text-xs font-bold text-white">
-              {c.name.slice(0, 2).toUpperCase()}
-            </span>
-          )}
-          {c.name}
-        </Link>
+        <li key={c.slug} className="w-[calc(50%-0.375rem)] sm:w-44">
+          <Link
+            href={`/clients/${c.slug}`}
+            tabIndex={hidden ? -1 : undefined}
+            className="flex h-full flex-col items-center gap-2 rounded-card border border-white/10 bg-white/5 p-4 text-center text-sm font-semibold text-white transition-colors hover:bg-white/10"
+          >
+            {c.logoUrl ? (
+              <div className="relative h-10 w-24">
+                <Image
+                  src={c.logoUrl}
+                  alt=""
+                  fill
+                  unoptimized
+                  className="object-contain opacity-80"
+                />
+              </div>
+            ) : (
+              <span
+                aria-hidden="true"
+                className="grid h-10 w-10 place-items-center rounded-full bg-[#0e7c86] text-xs font-bold text-white"
+              >
+                {clientInitials(c.name)}
+              </span>
+            )}
+            {c.name}
+          </Link>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
@@ -130,6 +154,9 @@ export default function ClientsScene3D({
 
   const shouldRender = canRender3D === true && clients.length > 0;
 
+  // Too few clients for a ring: the cards, at their own height, and three.js is never loaded.
+  if (clients.length < MIN_RING_CLIENTS) return <SceneFallback clients={clients} />;
+
   return (
     <div className="relative">
       {/* Keyboard-accessible hidden list (always rendered) */}
@@ -149,7 +176,7 @@ export default function ClientsScene3D({
         style={{ touchAction: "pan-y" }}
       >
         {canRender3D === false || clients.length === 0 ? (
-          <SceneFallback clients={clients} />
+          <SceneFallback clients={clients} hidden />
         ) : shouldRender ? (
           <SceneErrorBoundary>
             <ClientsRing

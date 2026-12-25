@@ -2,7 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { whatIsMissing } from "@/components/forms/steps/missing";
 import StepFrame from "@/components/forms/steps/StepFrame";
 import Field from "@/components/ui/Field";
 import RadioGroup from "@/components/ui/RadioGroup";
@@ -21,6 +22,7 @@ export default function BudgetStep() {
     defaultValues: { budgetRange: draft.budgetRange, timeline: draft.timeline },
     mode: "onChange",
   });
+  const missing = whatIsMissing(briefStepSchemas.budget, useWatch({ control: form.control }));
 
   useEffect(
     () =>
@@ -36,6 +38,7 @@ export default function BudgetStep() {
     <StepFrame
       title={formCopy.brief.steps[2]}
       canContinue={form.formState.isValid}
+      missing={missing}
       onBack={() => goTo(2)}
       onSubmit={form.handleSubmit(() => goTo(4))}
     >

@@ -1,11 +1,20 @@
+/**
+ * The business runs from India, so public dates are the day it was there. A fixed zone also
+ * makes the server render and the browser's hydration agree, whatever zone the visitor is in.
+ */
+const SITE_TIME_ZONE = "Asia/Kolkata";
+
 const longDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "long",
   year: "numeric",
-  timeZone: "UTC",
+  timeZone: SITE_TIME_ZONE,
 });
 
-/** Formats an ISO date (or Date) as "31 October 2026". UTC, so server and client agree. */
+/**
+ * Formats an ISO date (or Date) as "31 October 2026", the day in India. A date-only string
+ * ("2026-11-06", read as UTC midnight) stays on its own day.
+ */
 export function formatDate(value: string | Date): string {
   return longDate.format(typeof value === "string" ? new Date(value) : value);
 }

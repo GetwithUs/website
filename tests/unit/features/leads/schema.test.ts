@@ -111,6 +111,25 @@ describe("brief schemas", () => {
     ).toBeDefined();
   });
 
+  it.each(["example", "https://example", "localhost:3000"])(
+    "rejects %j, a host without a dot",
+    (existingUrl) => {
+      expect(
+        fieldErrors(briefStepSchemas.project, { description: validBrief.description, existingUrl })
+          .existingUrl,
+      ).toEqual(["Enter a web address, for example example.com."]);
+    },
+  );
+
+  it("accepts real hosts, with or without a path", () => {
+    for (const existingUrl of ["shop.example.co.in", "http://example.com/menu", "203.0.113.7"]) {
+      expect(
+        briefStepSchemas.project.safeParse({ description: validBrief.description, existingUrl })
+          .success,
+      ).toBe(true);
+    }
+  });
+
   it("accepts international phone formats and rejects letters", () => {
     expect(briefStepSchemas.details.parse({ ...validBrief, phone: "+91 98765 43210" }).phone).toBe(
       "+91 98765 43210",
@@ -118,6 +137,22 @@ describe("brief schemas", () => {
     expect(
       fieldErrors(briefStepSchemas.details, { ...validBrief, phone: "call me" }).phone,
     ).toContain("Use digits, spaces, and an optional + for the country code.");
+  });
+
+  it.each(["------", ".......", "+() ()-.", "+91 12-3"])(
+    "rejects %j, a phone with fewer than 6 digits",
+    (phone) => {
+      expect(fieldErrors(briefStepSchemas.details, { ...validBrief, phone }).phone).toEqual([
+        "Enter at least 6 digits, with the country code, for example +91 98765 43210.",
+      ]);
+    },
+  );
+
+  it("accepts a 6-digit local number and still treats an empty phone as not given", () => {
+    expect(briefStepSchemas.details.parse({ ...validBrief, phone: "234 567" }).phone).toBe(
+      "234 567",
+    );
+    expect(briefStepSchemas.details.parse({ ...validBrief, phone: "  " }).phone).toBeUndefined();
   });
 });
 

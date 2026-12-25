@@ -222,6 +222,40 @@ test("closing the phone menu keeps the reader's place on the page", async ({ pag
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
+test("tabbing into the sticky header keeps the reader's place on the page", async ({ page }) => {
+  // Reduced motion: no splash over the page while the keys are pressed.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/process");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(500);
+  // The skip link, then the logo, Services and Process, all inside the header (and inside
+  // html's scroll-padding-top): focusing them must not scroll the page to "reveal" them.
+  for (let press = 0; press < 4; press++) await page.keyboard.press("Tab");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Process" })).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test("on a phone the Call and WhatsApp buttons make way while reading down", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/process");
+  const call = page.getByRole("link", { name: "Call us", exact: true });
+  const chat = page.getByRole("link", { name: "Chat with us on WhatsApp", exact: true });
+  await expect(call).toBeInViewport();
+  // Scrolling before the buttons listen for it would prove nothing: wait until they do.
+  await expect(call.locator("..")).toHaveAttribute("data-ready", "");
+  // Reading down: both slide off screen, so they cover no text or form controls.
+  for (let step = 0; step < 6; step++) await page.mouse.wheel(0, 250);
+  await expect(call).not.toBeInViewport();
+  await expect(chat).not.toBeInViewport();
+  // The reader's own scroll back up brings them back.
+  await page.mouse.wheel(0, -150);
+  await expect(call).toBeInViewport();
+  await expect(chat).toHaveAttribute("href", /^https:\/\/wa\.me\/\d{10,}\?text=/);
+});
+
 test("the phone menu's Demos link opens the demo websites page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/process");

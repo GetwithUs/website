@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import type { BlogPostView } from "@/features/blog/types";
+import { formatDate } from "@/lib/dates";
 
 /**
  * Three blog post cards that tilt on mouse hover using CSS transforms and
@@ -59,42 +60,32 @@ function BlogCard({ post }: { post: BlogPostView }) {
         willChange: "transform",
       }}
     >
-      {/* Cover image or gradient */}
-      <div className="relative aspect-[16/9] overflow-hidden bg-bg-soft">
-        {post.coverImageUrl ? (
+      {/* The cover, when the post has one; no empty placeholder block otherwise. */}
+      {post.coverImageUrl ? (
+        <div className="relative aspect-[16/9] overflow-hidden bg-bg-soft">
           <Image
             src={post.coverImageUrl}
-            alt={post.title}
+            alt=""
             fill
             className="object-cover transition-transform duration-500 group-hover:scale-105"
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 400px"
           />
-        ) : (
+          {/* Teal highlight on hover */}
           <div
-            className="absolute inset-0 bg-gradient-to-br from-accent-soft via-bg-soft to-bg-soft"
-            aria-hidden="true"
-          >
-            {/* Decorative teal glow dot */}
-            <div className="absolute top-6 left-6 h-16 w-16 rounded-full bg-accent opacity-20 blur-xl" />
-          </div>
-        )}
-        {/* Teal highlight on hover */}
-        <div
-          className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-          style={{ background: "radial-gradient(circle at 50% 0%, rgb(10 107 116 / 0.08), transparent 70%)" }}
-        />
-      </div>
+            className="absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+            style={{
+              background:
+                "radial-gradient(circle at 50% 0%, rgb(10 107 116 / 0.08), transparent 70%)",
+            }}
+          />
+        </div>
+      ) : null}
 
       {/* Text content */}
       <div className="p-5">
         <p className="text-xs font-medium text-muted">
-          {post.publishedAt
-            ? new Date(post.publishedAt).toLocaleDateString("en-IN", {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              })
-            : ""}
+          {/* The shared formatter's fixed zone keeps the server render and hydration on one day. */}
+          {post.publishedAt ? formatDate(post.publishedAt) : ""}
           {post.publishedAt ? " · " : ""}
           {post.author}
         </p>

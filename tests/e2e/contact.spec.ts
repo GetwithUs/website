@@ -90,3 +90,41 @@ test.describe("contact form", () => {
     expect(await leadsByEmail(email)).toHaveLength(0);
   });
 });
+
+test("on a phone the floating buttons stay off the form when the reader scrolls back up to it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(195, 420);
+  await page.goto("/contact");
+  const call = page.getByRole("link", { name: "Call us", exact: true });
+  await expect(call.locator("..")).toHaveAttribute("data-ready", "");
+  const form = page.locator("main form").first();
+
+  // Read past the form to the footer: the buttons slide away.
+  for (let step = 0; step < 30; step++) await page.mouse.wheel(0, 400);
+  await expect(call).not.toBeInViewport();
+  // Scroll back up: the form comes down from the top of the screen. Until its bottom edge
+  // reaches where the buttons rest (the lowest 152 px), they come back over what is below it...
+  const dock = call.locator("..");
+  const restTop = 844 - 152;
+  let formBottom = Number.NEGATIVE_INFINITY;
+  let cameBack = false;
+  for (let step = 0; step < 60 && formBottom < restTop + 40; step++) {
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(120);
+    const box = await form.boundingBox();
+    if (box) formBottom = box.y + box.height;
+    if (formBottom < restTop) cameBack ||= (await dock.getAttribute("data-away")) === null;
+  }
+  expect(cameBack).toBe(true);
+  expect(formBottom).toBeGreaterThan(restTop + 40);
+  // ...but once the form reaches where they rest, they make way for its fields.
+  await expect(call).not.toBeInViewport();
+  for (let step = 0; step < 4; step++) {
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(120);
+    await expect(call).not.toBeInViewport();
+  }
+});

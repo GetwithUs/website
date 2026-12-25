@@ -33,18 +33,21 @@ const email = z.pipe(
 
 const company = optionalText(120, "Use 120 characters or fewer.");
 
+/** Digits with the usual separators, and at least 6 real digits (the pattern alone accepts "------"). */
 const phone = z.pipe(
   z.optional(
-    z
-      .string()
-      .check(
-        z.trim(),
-        z.maxLength(40, "Use 40 characters or fewer."),
-        z.regex(
-          /^$|^\+?[\d\s().-]{6,}$/,
-          "Use digits, spaces, and an optional + for the country code.",
-        ),
+    z.string().check(
+      z.trim(),
+      z.maxLength(40, "Use 40 characters or fewer."),
+      z.regex(
+        /^$|^\+?[\d\s().-]{6,}$/,
+        "Use digits, spaces, and an optional + for the country code.",
       ),
+      z.refine(
+        (value) => value === "" || value.replace(/\D/g, "").length >= 6,
+        "Enter at least 6 digits, with the country code, for example +91 98765 43210.",
+      ),
+    ),
   ),
   z.transform((value) => value || undefined),
 );
@@ -60,7 +63,12 @@ const existingUrl = z.pipe(
     ),
   ),
   z.optional(
-    z.url({ protocol: /^https?$/, error: "Enter a web address, for example example.com." }),
+    z.url({
+      protocol: /^https?$/,
+      // A real host has a dot ("example" alone would become https://example).
+      hostname: /\.[^.]+$/,
+      error: "Enter a web address, for example example.com.",
+    }),
   ),
 );
 

@@ -2,8 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { serviceOptions } from "@/components/forms/service-options";
+import { whatIsMissing } from "@/components/forms/steps/missing";
 import StepFrame from "@/components/forms/steps/StepFrame";
 import ChipGroup from "@/components/ui/ChipGroup";
 import Field from "@/components/ui/Field";
@@ -23,6 +24,7 @@ export default function ServicesStep() {
     defaultValues: { services: services as ServiceSlug[] },
     mode: "onChange",
   });
+  const missing = whatIsMissing(briefStepSchemas.services, useWatch({ control: form.control }));
 
   useEffect(
     () =>
@@ -37,6 +39,7 @@ export default function ServicesStep() {
     <StepFrame
       title={formCopy.brief.steps[0]}
       canContinue={form.formState.isValid}
+      missing={missing}
       onSubmit={form.handleSubmit(() => goTo(2))}
     >
       {/* The step heading already asks "What do you need?": the legend stays for screen readers only. */}

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import ExternalLinkButton from "@/components/clients/ExternalLinkButton";
 import MilestoneTimeline from "@/components/clients/MilestoneTimeline";
 import Markdown from "@/components/blog/Markdown";
+import JsonLd from "@/components/layout/JsonLd";
 import Button from "@/components/ui/Button";
 import Container from "@/components/ui/Container";
 import {
@@ -12,12 +13,23 @@ import {
   getNextClient,
   listPublishedClientSlugs,
 } from "@/features/clients/service";
+import {
+  caseStudyDescription,
+  OVERVIEW_HEADING,
+  withoutLeadingHeading,
+} from "@/features/clients/case-study";
+import { clientInitials } from "@/features/clients/initials";
 import { formatDate } from "@/lib/dates";
+import { caseStudyJsonLd } from "@/lib/json-ld";
 import { pageMetadata } from "@/lib/seo";
 
 type Props = {
   params: Promise<{ slug: string }>;
 };
+
+// A client published after the last deploy has no prerendered page; like /blog/[slug], the
+// page may block while it renders on first visit instead of failing with a 500.
+export const instant = false;
 
 export async function generateStaticParams() {
   const slugs = await listPublishedClientSlugs();
@@ -35,7 +47,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   return pageMetadata({
     title: `${client.name} case study`,
-    description: `${client.tagline}. See how GetwithUs delivered ${client.industry} software solutions.`,
+    description: caseStudyDescription(client),
     path: `/clients/${client.slug}`,
   });
 }
@@ -49,6 +61,9 @@ export default async function ClientDetailPage({ params }: Props) {
   }
 
   const nextClient = await getNextClient(client.slug);
+  // The template heads the brief with "Project Overview"; a brief that opens with the same
+  // heading would show it twice.
+  const brief = withoutLeadingHeading(client.projectBrief, OVERVIEW_HEADING);
 
   // Compute duration
   let durationStr = "Ongoing";
@@ -60,6 +75,7 @@ export default async function ClientDetailPage({ params }: Props) {
 
   return (
     <article className="py-12 sm:py-20">
+      <JsonLd data={caseStudyJsonLd(client, caseStudyDescription(client))} />
       <Container>
         {/* Back Link */}
         <div className="mb-8">
@@ -89,7 +105,7 @@ export default async function ClientDetailPage({ params }: Props) {
                   </div>
                 ) : (
                   <div className="grid size-12 place-items-center rounded-xl bg-accent-soft font-display text-lg font-bold text-ink">
-                    {client.name.slice(0, 2).toUpperCase()}
+                    {clientInitials(client.name)}
                   </div>
                 )}
                 <span className="rounded-full border border-line bg-bg-soft px-3 py-1 text-xs font-semibold text-accent">
@@ -160,10 +176,10 @@ export default async function ClientDetailPage({ params }: Props) {
           <div className="space-y-12">
             <div>
               <h2 className="mb-6 font-display text-2xl font-bold text-ink sm:text-3xl">
-                Project Overview
+                {OVERVIEW_HEADING}
               </h2>
-              {client.projectBrief ? (
-                <Markdown content={client.projectBrief} />
+              {brief.trim() ? (
+                <Markdown content={brief} />
               ) : (
                 <p className="text-body">No project details provided yet.</p>
               )}
