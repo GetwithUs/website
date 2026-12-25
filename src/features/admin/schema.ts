@@ -13,6 +13,16 @@ export const leadFiltersSchema = z.object({
   page: z.preprocess(firstValue, z.coerce.number().int().min(1).max(10_000).catch(1)),
 });
 
+/**
+ * Clients table filters from the URL, read like the leads filters: anything malformed (a page of
+ * 1e20, a status that does not exist) falls back to the default instead of failing the query.
+ */
+export const clientFiltersSchema = z.object({
+  status: z.preprocess(firstValue, z.enum(["draft", "published"]).optional().catch(undefined)),
+  q: z.preprocess(firstValue, z.string().trim().max(100).optional().catch(undefined)),
+  page: z.preprocess(firstValue, z.coerce.number().int().min(1).max(10_000).catch(1)),
+});
+
 export const statusChangeSchema = z.object({
   leadId: z.uuid(),
   status: z.enum(ASSIGNABLE_STATUSES),

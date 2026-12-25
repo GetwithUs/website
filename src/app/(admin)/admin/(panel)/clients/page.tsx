@@ -8,6 +8,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import { listClientsAdmin } from "@/features/clients/service";
 import { requireAdmin } from "@/features/admin/auth";
+import { clientFiltersSchema } from "@/features/admin/schema";
 import { newRequestId } from "@/lib/ids";
 import { logger } from "@/lib/logger";
 
@@ -20,11 +21,8 @@ export default async function AdminClientsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await requireAdmin("/admin/clients");
-  const sp = await searchParams;
-  const q = typeof sp.q === "string" ? sp.q : undefined;
-  const status = sp.status === "draft" || sp.status === "published" ? sp.status : undefined;
-  const requested = typeof sp.page === "string" ? Number(sp.page) : 1;
-  const page = Number.isFinite(requested) ? Math.max(1, Math.floor(requested)) : 1;
+  const { q: query, status, page } = clientFiltersSchema.parse(await searchParams);
+  const q = query || undefined;
 
   // A failed read must not look like an empty list: "No clients yet" would invite re-adding them.
   let result: Awaited<ReturnType<typeof listClientsAdmin>> | null = null;

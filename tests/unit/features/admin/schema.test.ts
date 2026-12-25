@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clientFiltersSchema,
   clientReorderSchema,
   leadFiltersSchema,
   loginSchema,
@@ -75,5 +76,23 @@ describe("clientReorderSchema", () => {
     expect(clientReorderSchema.safeParse({ id: leadId }).success).toBe(false);
     expect(clientReorderSchema.safeParse({ id: "1", swapWith: otherId }).success).toBe(false);
     expect(clientReorderSchema.safeParse({ id: leadId, swapWith: leadId }).success).toBe(false);
+  });
+});
+
+describe("clientFiltersSchema", () => {
+  it("reads the clients table filters from search params", () => {
+    expect(clientFiltersSchema.parse({ status: "draft", q: " acme ", page: "3" })).toEqual({
+      status: "draft",
+      q: "acme",
+      page: 3,
+    });
+  });
+
+  it("falls back to page 1 for a page out of range or not a number", () => {
+    for (const page of ["1e20", "10001", "0", "-2", "abc", "2.5"]) {
+      expect(clientFiltersSchema.parse({ page }).page).toBe(1);
+    }
+    expect(clientFiltersSchema.parse({ page: "10000" }).page).toBe(10_000);
+    expect(clientFiltersSchema.parse({ status: "archived" }).status).toBeUndefined();
   });
 });
