@@ -114,7 +114,7 @@ Every merge to `main` deploys, but nothing applies migrations on its own. Produc
 
 - When: after merging a pull request that adds a file to `src/server/db/migrations`. Write migrations so the code already live keeps working with the new schema (add columns and tables first, remove old ones in a later change), because Vercel may deploy before or after the migration runs.
 - How: Actions, Migrate production database, Run workflow, branch `main` (runs from any other branch are skipped). A required reviewer approves the run, and the log ends with "migrations applied successfully".
-- Owner setup, once: in Settings, Environments, create `production`; add **Required reviewers**; limit **Deployment branches and tags** to `main`; add the environment secret `DATABASE_URL` with the production branch's direct (unpooled) Neon connection string for the owner role. Keep production database credentials only there and in Vercel.
+- Owner setup, once: in Settings, Environments, create `production`; add **Required reviewers**; limit **Deployment branches and tags** to `main`; add the environment secret `DATABASE_URL` with the production branch's direct (unpooled) Neon connection string for the owner role. Paste it as Neon shows it: `drizzle.config.ts` drops the `channel_binding=require` at its end, which the migration tool's driver would otherwise send to the server as a setting it refuses. Keep production database credentials only there and in Vercel.
 
 ### Backups and error alerts
 
