@@ -191,7 +191,14 @@ export function blogPostingJsonLd(
 export function caseStudyJsonLd(
   client: Pick<
     ClientView,
-    "name" | "slug" | "industry" | "coverImageUrl" | "logoUrl" | "techStack" | "updatedAt"
+    | "name"
+    | "slug"
+    | "industry"
+    | "coverImageUrl"
+    | "logoUrl"
+    | "techStack"
+    | "createdAt"
+    | "updatedAt"
   >,
   description: string,
 ): Thing {
@@ -207,6 +214,8 @@ export function caseStudyJsonLd(
     description,
     url: absoluteUrl(path),
     mainEntityOfPage: absoluteUrl(path),
+    // Clients have no publish date of their own; the record's creation is the closest.
+    datePublished: client.createdAt.toISOString(),
     dateModified: client.updatedAt.toISOString(),
     author: { "@type": "Organization", name: site.name, url: site.url },
     publisher: publisher(),
