@@ -63,3 +63,47 @@ test("the project brief validates each step, keeps the draft, and reaches the co
   expect(leads).toHaveLength(1);
   expect(leads[0]).toMatchObject({ status: "pending_verification", source: "brief" });
 });
+
+test("on a phone the floating buttons stay off the brief's choices after each Continue", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(195, 420);
+  await page.goto("/start");
+  const call = page.getByRole("link", { name: "Call us", exact: true });
+  await expect(call.locator("..")).toHaveAttribute("data-ready", "");
+  const proceed = page.getByRole("button", { name: "Continue" });
+
+  /** Reads down until Continue is near the top, so the next step's heading is above the screen. */
+  async function readDownToContinue() {
+    for (let step = 0; step < 20; step++) {
+      const box = await proceed.boundingBox();
+      if (box && box.y < 160) return;
+      await page.mouse.wheel(0, 120);
+      await page.waitForTimeout(50);
+    }
+  }
+
+  // Each Continue focuses the next step's heading, and that scrolls the page up. It is not
+  // the reader scrolling up, so the buttons must stay away from the fields and choices.
+  for (const [next, choose] of [
+    [
+      "About the project",
+      () => page.locator("label", { has: page.locator("input[value=web-development]") }).click(),
+    ],
+    ["Budget and timing", () => page.getByLabel(/Describe what you want built/).fill(DESCRIPTION)],
+  ] as const) {
+    await choose();
+    await readDownToContinue();
+    const before = await page.evaluate(() => window.scrollY);
+    await proceed.click();
+    await expect(page.getByRole("heading", { level: 2, name: next })).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(before);
+    await page.waitForTimeout(400);
+    await expect(call).not.toBeInViewport();
+  }
+  // On the budget step the choices run to the right edge, under where the buttons rest.
+  await expect(page.getByText("Not sure yet", { exact: true })).toBeInViewport();
+  await expect(call).not.toBeInViewport();
+});
