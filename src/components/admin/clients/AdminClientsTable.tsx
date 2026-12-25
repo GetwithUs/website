@@ -14,8 +14,11 @@ type Direction = "up" | "down";
 
 const moveButtonId = (clientId: string, direction: Direction) => `move-${clientId}-${direction}`;
 
+/** A client with its place in the whole list (0 first), which is what a typed order means. */
+type AdminClient = ClientView & { position: number };
+
 type AdminClientsTableProps = {
-  clients: ClientView[];
+  clients: AdminClient[];
   total: number;
   page: number;
   pageCount: number;
@@ -43,11 +46,21 @@ export default function AdminClientsTable({
   const busy = reordering || refreshing;
   // The moved row's button to focus once the list has re-rendered in its new order.
   const focusAfterMove = useRef<{ id: string; direction: Direction } | null>(null);
+  // Read out by screen readers after a move (a polite status region).
+  const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
     const target = focusAfterMove.current;
     if (!target || refreshing) return;
     focusAfterMove.current = null;
+    // Only put focus back if the move lost it or it is still on this row's buttons: an admin who
+    // has gone on to the search box (or anywhere else) keeps their focus and their typing.
+    const current = document.activeElement;
+    const lost = !current || current === document.body;
+    const onRow =
+      current?.id === moveButtonId(target.id, "up") ||
+      current?.id === moveButtonId(target.id, "down");
+    if (!lost && !onRow) return;
     const same = document.getElementById(moveButtonId(target.id, target.direction));
     const other = document.getElementById(
       moveButtonId(target.id, target.direction === "up" ? "down" : "up"),
@@ -103,8 +116,8 @@ export default function AdminClientsTable({
 
   /** Swaps the client with the row shown above or below it; the public site uses the same order. */
   async function handleReorder(
-    client: ClientView,
-    neighbour: ClientView | undefined,
+    client: AdminClient,
+    neighbour: AdminClient | undefined,
     direction: Direction,
   ) {
     if (!neighbour || busy) return;
@@ -119,6 +132,8 @@ export default function AdminClientsTable({
       return;
     }
     focusAfterMove.current = { id: client.id, direction };
+    // The swap gives the client its neighbour's place.
+    setAnnouncement(`${client.name} moved to place ${neighbour.position + 1}.`);
     startRefresh(() => router.refresh());
   }
 
@@ -173,6 +188,10 @@ export default function AdminClientsTable({
         </div>
       </div>
 
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+
       {/* Total */}
       <p className="type-small text-muted">
         {total} client{total !== 1 ? "s" : ""}
@@ -183,7 +202,7 @@ export default function AdminClientsTable({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line bg-card-2">
-              <th className="px-4 py-3 text-left font-semibold text-ink">Order</th>
+              <th className="px-4 py-3 text-left font-semibold text-ink">Place</th>
               <th className="px-4 py-3 text-left font-semibold text-ink">Name</th>
               <th className="px-4 py-3 text-left font-semibold text-ink">Industry</th>
               <th className="px-4 py-3 text-left font-semibold text-ink">Status</th>
@@ -196,7 +215,8 @@ export default function AdminClientsTable({
               <tr key={client.id} className="border-b border-line last:border-0 hover:bg-card-2">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-1">
-                    <span className="w-8 text-center text-muted">{client.displayOrder}</span>
+                    {/* The place in the whole list, also in a filtered view: the number the form takes. */}
+                    <span className="w-8 text-center text-muted">{client.position + 1}</span>
                     <div className="flex flex-col gap-0.5">
                       <button
                         type="button"

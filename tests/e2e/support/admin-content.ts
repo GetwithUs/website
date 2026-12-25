@@ -100,6 +100,15 @@ export async function waitForLockWaiters(count: number): Promise<void> {
   throw new Error(`Fewer than ${count} queries ever waited for a lock`);
 }
 
+/** The stored display_order of the clients whose name starts with the prefix, in display order. */
+export async function displayOrders(namePrefix: string): Promise<number[]> {
+  const rows = await sql()<{ display_order: number }[]>`
+    select display_order from clients where name like ${namePrefix + "%"}
+    order by display_order, created_at, id
+  `;
+  return rows.map((row) => row.display_order);
+}
+
 export async function clientIdByName(name: string): Promise<string | undefined> {
   const [row] = await sql()<{ id: string }[]>`select id from clients where name = ${name}`;
   return row?.id;

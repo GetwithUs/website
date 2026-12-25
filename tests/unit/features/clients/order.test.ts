@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveToPosition, swapAndRenumber } from "@/features/clients/order";
+import { moveToPosition, renumber, swapAndRenumber } from "@/features/clients/order";
 
 /** Applies the writes and returns the ids in the new display order (ties keep list order). */
 function reorder(
@@ -96,5 +96,25 @@ describe("moveToPosition", () => {
     const rows = numbered(["a", "b"]);
     expect(moveToPosition(rows, "b", 1)).toEqual([]);
     expect(moveToPosition(rows, "x", 0)).toBeNull();
+  });
+});
+
+describe("renumber", () => {
+  it("closes the gap a delete leaves and keeps the order", () => {
+    const rows = [
+      { id: "a", displayOrder: 0 },
+      { id: "c", displayOrder: 2 },
+      { id: "d", displayOrder: 3 },
+    ];
+    expect(renumber(rows)).toEqual([
+      { id: "c", displayOrder: 1 },
+      { id: "d", displayOrder: 2 },
+    ]);
+  });
+
+  it("numbers data seeded from 1 (or all 0) from 0 without changing the order", () => {
+    const seeded = ["a", "b", "c"].map((id, index) => ({ id, displayOrder: index + 1 }));
+    expect(reorder(seeded, renumber(seeded))).toEqual(["a", "b", "c"]);
+    expect(renumber(seeded.map((row, index) => ({ ...row, displayOrder: index })))).toEqual([]);
   });
 });

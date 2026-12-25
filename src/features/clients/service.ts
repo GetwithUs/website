@@ -10,7 +10,7 @@ import {
   type NewClientMilestone,
 } from "@/server/db/schema/clients";
 import { slugify, slugWithSuffix } from "@/features/blog/slug";
-import { moveToPosition, swapAndRenumber } from "@/features/clients/order";
+import { moveToPosition, renumber, swapAndRenumber } from "@/features/clients/order";
 
 export const CLIENTS_TAG = "clients";
 export { slugify };
@@ -216,8 +216,22 @@ export async function getNextClient(slug: string): Promise<Client | null> {
 
 type AdminListOptions = { q?: string; status?: "draft" | "published"; page?: number };
 
+/** Every client id in CLIENT_ORDER: a client's place is its index here (0 first). */
+async function orderedClientIds(): Promise<string[]> {
+  const rows = await db
+    .select({ id: clients.id })
+    .from(clients)
+    .orderBy(...CLIENT_ORDER);
+  return rows.map((row) => row.id);
+}
+
+/**
+ * The admin list, each client with its place in the whole list (0 first), which is what a typed
+ * display order means. The stored display_order only matches it after a renumbering; seeded or
+ * older data can be numbered from 1, all 0, or have gaps.
+ */
 export async function listClientsAdmin(opts: AdminListOptions = {}): Promise<{
-  clients: Client[];
+  clients: (Client & { position: number })[];
   total: number;
   page: number;
   pageCount: number;
@@ -230,7 +244,7 @@ export async function listClientsAdmin(opts: AdminListOptions = {}): Promise<{
       ? or(ilike(clients.name, `%${opts.q}%`), ilike(clients.industry, `%${opts.q}%`))
       : undefined,
   );
-  const [rows, totals] = await Promise.all([
+  const [rows, totals, ids] = await Promise.all([
     db
       .select()
       .from(clients)
@@ -239,9 +253,22 @@ export async function listClientsAdmin(opts: AdminListOptions = {}): Promise<{
       .limit(pageSize)
       .offset((page - 1) * pageSize),
     db.select({ value: count() }).from(clients).where(where),
+    orderedClientIds(),
   ]);
   const total = Number(totals[0]?.value ?? 0);
-  return { clients: rows, total, page, pageCount: Math.max(1, Math.ceil(total / pageSize)) };
+  const position = new Map(ids.map((id, index) => [id, index]));
+  return {
+    clients: rows.map((row) => ({ ...row, position: position.get(row.id) ?? 0 })),
+    total,
+    page,
+    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+/** A client's place in the whole list (0 first), or null when it does not exist. */
+export async function getClientPosition(id: string): Promise<number | null> {
+  const index = (await orderedClientIds()).indexOf(id);
+  return index === -1 ? null : index;
 }
 
 export async function getClientById(
@@ -406,9 +433,18 @@ export async function swapClientOrder(
   });
 }
 
+/**
+ * Deletes a client and numbers the rest 0, 1, 2... again under the order lock, so stored numbers
+ * stay the same as places (no gap where the client was).
+ */
 export async function deleteClient(id: string): Promise<Client | null> {
-  const rows = await db.delete(clients).where(eq(clients.id, id)).returning();
-  return rows[0] ?? null;
+  return db.transaction(async (tx) => {
+    await lockClientOrder(tx);
+    const [row] = await tx.delete(clients).where(eq(clients.id, id)).returning();
+    if (!row) return null;
+    await writeOrder(tx, renumber(await lockedClientOrder(tx)));
+    return row;
+  });
 }
 
 /** Replaces all milestones for a client atomically. */

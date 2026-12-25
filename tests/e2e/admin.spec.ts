@@ -5,6 +5,7 @@ import {
   clientRow,
   deleteClients,
   deletePosts,
+  displayOrders,
   insertClient,
   insertPost,
   holdClientLock,
@@ -270,6 +271,10 @@ test.describe("admin", () => {
       await page.keyboard.press("Enter");
       await expect(names).toHaveText([`${tag} A`, `${tag} C`, `${tag} B`]);
       await expect(cUp).toBeFocused();
+      // Screen readers hear where it went.
+      await expect(page.getByRole("status").filter({ hasText: "moved to place" })).toHaveText(
+        `${tag} C moved to place 2.`,
+      );
       await page.keyboard.press("Enter");
       await expect(names).toHaveText([`${tag} C`, `${tag} A`, `${tag} B`]);
       // At the top "Move up" is disabled, so focus moves to the same row's "Move down".
@@ -282,6 +287,18 @@ test.describe("admin", () => {
       // The order is stored, so a reload (and the public list, which uses the same order) agrees.
       await page.reload();
       await expect(names).toHaveText([`${tag} C`, `${tag} B`, `${tag} A`]);
+
+      // An admin who moves on to the search box straight after a move keeps the focus there
+      // when the list updates, and none of their typing is lost.
+      const search = page.getByPlaceholder("Search clients...");
+      await page.getByRole("button", { name: `Move ${tag} A up`, exact: true }).click();
+      await search.click();
+      await page.keyboard.press("End");
+      await page.keyboard.type("ab");
+      await expect(names).toHaveText([`${tag} C`, `${tag} A`, `${tag} B`]);
+      await page.keyboard.type("cd");
+      await expect(search).toBeFocused();
+      await expect(search).toHaveValue(`${tag}abcd`);
     });
 
     test("two admins moving clients at the same moment both get their move", async ({
@@ -400,26 +417,39 @@ test.describe("admin", () => {
     }) => {
       const stamp = Date.now();
       const tag = `E2E Typed ${stamp}`;
-      const ids = [];
+      const ids: string[] = [];
       for (const letter of ["A", "B", "C", "D"]) {
         ids.push(
           await insertClient(`${tag} ${letter}`, `e2e-typed-${stamp}-${letter.toLowerCase()}`),
         );
       }
       created.clients.push(...ids);
-      for (const [index, id] of ids.entries()) await setDisplayOrder(id, index);
+      // Numbered from 1 with gaps (the seed script starts at 1; deletes used to leave gaps): the
+      // stored numbers are not the places.
+      for (const [index, id] of ids.entries()) await setDisplayOrder(id, [1, 2, 5, 9][index]!);
       await signIn(context);
+
+      // The table shows each client's place (1 first), not the stored number.
+      await page.goto(`/admin/clients?q=${encodeURIComponent(tag)}`);
+      await expect(page.locator("tbody tr td:nth-child(1) span")).toHaveText(["1", "2", "3", "4"]);
 
       await page.goto(`/admin/clients/${ids[3]}/edit`);
       const order = page.getByLabel("Display order", { exact: true });
-      await expect(order).toHaveValue("3");
-      await order.fill("");
-      await expect(order).toHaveAttribute("placeholder", "Unchanged");
-      await order.fill("0");
+      await expect(order).toHaveValue("");
+      await expect(order).toHaveAttribute("placeholder", "Currently 4");
+      // The admin wants D where C (shown as 3) is.
+      await order.fill("3");
       await page.getByRole("button", { name: "Save changes" }).click();
       await expect(page.getByText("Client updated")).toBeVisible();
-      // D goes first and the others shift along; typing 0 used to tie D with A.
-      expect(await clientOrder(tag)).toEqual([`${tag} D`, `${tag} A`, `${tag} B`, `${tag} C`]);
+      expect(await clientOrder(tag)).toEqual([`${tag} A`, `${tag} B`, `${tag} D`, `${tag} C`]);
+
+      // A delete numbers the rest again, so no gap is left where A was.
+      const deleted = await context.request.delete(`/api/v1/clients/${ids[0]}`, {
+        headers: { origin: baseUrl },
+      });
+      expect(deleted.status()).toBe(200);
+      const left = await displayOrders(tag);
+      expect(left).toEqual([left[0]!, left[0]! + 1, left[0]! + 2]);
     });
 
     test("an edit page for a malformed id is a 404, not a server error", async ({

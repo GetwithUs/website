@@ -10,6 +10,7 @@ import {
   milestoneTitleErrors,
   splitFieldErrors,
 } from "@/components/admin/form-errors";
+import { slugify } from "@/features/blog/slug";
 import type { ClientView, ClientMilestoneView } from "@/features/clients/types";
 import { apiRequest } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
@@ -69,18 +70,9 @@ function invalidProps(controlId: string, message?: string) {
 type ClientFormProps = {
   client?: ClientView & { milestones?: ClientMilestoneView[] };
   milestones?: ClientMilestoneView[];
+  /** The client's place in the whole list, 0 first (edit only). */
+  position?: number;
 };
-
-function slugify(str: string): string {
-  return str
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 80);
-}
 
 function TagInput({
   id,
@@ -163,7 +155,11 @@ const labelClasses = "mb-1 block text-sm font-semibold text-ink";
 // which pushed the form wider than a phone screen.
 const fieldClasses = "grid min-w-0 gap-1";
 
-export default function ClientForm({ client, milestones: initialMilestones }: ClientFormProps) {
+export default function ClientForm({
+  client,
+  milestones: initialMilestones,
+  position,
+}: ClientFormProps) {
   const router = useRouter();
   const isEdit = !!client;
   const formId = useId();
@@ -198,10 +194,10 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
     client?.endDate ? client.endDate.toISOString().split("T")[0] : "",
   );
   const [isFeatured, setIsFeatured] = useState(client?.isFeatured ?? false);
-  // Sent only once the admin changes it: a new client then goes last (the API's default), and a
-  // save never puts back a number that a reorder in the clients list has changed since.
-  const [displayOrder, setDisplayOrder] = useState<number | null>(client?.displayOrder ?? null);
-  const [displayOrderChanged, setDisplayOrderChanged] = useState(false);
+  // The place the admin types, 1 first, as admins count; the API takes a position, 0 first. Empty
+  // sends nothing: a new client then goes last, and a save never puts back a place that a move in
+  // the clients list has changed since the form was opened.
+  const [place, setPlace] = useState<number | null>(null);
   const [status, setStatus] = useState<"draft" | "published">(client?.status ?? "draft");
   const [milestones, setMilestones] = useState<MilestoneRow[]>(
     (initialMilestones ?? []).map((m) => ({
@@ -319,7 +315,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
       startDate: startDate ? new Date(startDate).toISOString() : null,
       endDate: endDate ? new Date(endDate).toISOString() : null,
       isFeatured,
-      displayOrder: displayOrderChanged && displayOrder !== null ? displayOrder : undefined,
+      displayOrder: place === null ? undefined : Math.max(0, place - 1),
       status,
     };
 
@@ -851,13 +847,16 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
             <input
               id="cf-order"
               type="number"
-              min={0}
-              value={displayOrder ?? ""}
-              placeholder={isEdit ? "Unchanged" : "Last"}
-              onChange={(e) => {
-                setDisplayOrderChanged(true);
-                setDisplayOrder(e.target.value === "" ? null : Number(e.target.value));
-              }}
+              min={1}
+              value={place ?? ""}
+              placeholder={
+                !isEdit
+                  ? "Last"
+                  : position === undefined
+                    ? "Unchanged"
+                    : `Currently ${position + 1}`
+              }
+              onChange={(e) => setPlace(e.target.value === "" ? null : Number(e.target.value))}
               aria-invalid={fieldErrors.displayOrder ? true : undefined}
               aria-describedby={
                 fieldErrors.displayOrder ? "cf-order-hint cf-order-error" : "cf-order-hint"
@@ -865,7 +864,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               className="w-28 rounded-control border border-line bg-card px-2 py-1.5 text-sm text-ink aria-invalid:border-err"
             />
             <p id="cf-order-hint" className="w-full text-xs text-muted">
-              The place in the clients list, 0 first. Saving a number moves the client there and
+              The place in the clients list, 1 first. Saving a number moves the client there and
               shifts the others; leave it empty to keep it {isEdit ? "where it is" : "last"}.
             </p>
             <FieldError controlId="cf-order" message={fieldErrors.displayOrder} />

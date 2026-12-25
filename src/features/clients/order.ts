@@ -36,3 +36,14 @@ export function moveToPosition(ordered: Ordered[], id: string, position: number)
     row.displayOrder === index ? [] : [{ id: row.id, displayOrder: index }],
   );
 }
+
+/**
+ * The display_order writes that number a list already in display order 0, 1, 2... with no gaps or
+ * ties, keeping the order (after a delete, or for data numbered some other way). Only rows whose
+ * number changes are listed.
+ */
+export function renumber(ordered: Ordered[]): Ordered[] {
+  return ordered.flatMap((row, index) =>
+    row.displayOrder === index ? [] : [{ id: row.id, displayOrder: index }],
+  );
+}
