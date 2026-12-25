@@ -56,6 +56,15 @@ describe("caseStudyDescription", () => {
     expect(description).not.toMatch(/\s\.\.\.$/);
   });
 
+  it("reads a brief saved with Windows line endings the same way", () => {
+    const windows = { ...matasree, projectBrief: matasree.projectBrief.replace(/\n/g, "\r\n") };
+    expect(windows.projectBrief).toContain("\r\n\r\n");
+    expect(caseStudyDescription(windows)).toBe(caseStudyDescription(matasree));
+    expect(withoutLeadingHeading("## Project Overview\r\n\r\nText.", OVERVIEW_HEADING)).toBe(
+      "Text.",
+    );
+  });
+
   it("still says something useful with no tagline or brief", () => {
     expect(caseStudyDescription({ ...matasree, projectBrief: "" })).toBe(
       "What GetwithUs built for MATASREE SUPER MASALE (Spices), and why.",

@@ -37,7 +37,9 @@ export function withoutLeadingHeading(markdown: string, heading: string): string
 
 /** The first paragraph of a markdown text that is not a heading, as plain text. */
 function firstParagraph(markdown: string): string {
-  const blocks = markdown.split(/\n[ \t]*\n/);
+  // Briefs saved from Windows end lines with \r\n; without this the blank lines between
+  // blocks are not found and the heading and several paragraphs run together.
+  const blocks = markdown.replace(/\r\n?/g, "\n").split(/\n[ \t]*\n/);
   for (const block of blocks) {
     const lines = block.split("\n").filter((line) => line.trim() !== "");
     if (lines.length === 0) continue;
