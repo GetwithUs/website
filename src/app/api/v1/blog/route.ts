@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { adminWriteError, isUniqueViolation, slugTaken } from "@/features/admin/api";
+import { adminWriteError, insertWithSlug, slugTaken } from "@/features/admin/api";
 import { BLOG_TAG, createPost, isSlugTaken, slugify, uniqueSlug } from "@/features/blog/service";
 import { blogCreateSchema } from "@/features/blog/schema";
 import { fail, ok, parseJson, withHandler } from "@/lib/http";
@@ -19,21 +19,22 @@ export const POST = withHandler(async (request, { requestId }) => {
   const data = body.data;
 
   if (data.slug && (await isSlugTaken(data.slug))) return fail(slugTaken("post"), requestId);
-  const slug = data.slug ?? (await uniqueSlug(slugify(data.title) || `post-${Date.now()}`));
 
-  let post;
-  try {
-    post = await createPost({
-      ...data,
-      slug,
-      tags: data.tags ?? [],
-      status: data.status ?? "draft",
-      publishedAt: data.status === "published" ? new Date() : null,
-    });
-  } catch (error) {
-    if (isUniqueViolation(error)) return fail(slugTaken("post"), requestId);
-    throw error;
-  }
+  const created = await insertWithSlug(
+    "post",
+    data.slug,
+    () => uniqueSlug(slugify(data.title) || `post-${Date.now()}`),
+    (slug) =>
+      createPost({
+        ...data,
+        slug,
+        tags: data.tags ?? [],
+        status: data.status ?? "draft",
+        publishedAt: data.status === "published" ? new Date() : null,
+      }),
+  );
+  if (!created.ok) return fail(created.error, requestId);
+  const post = created.data;
 
   // A new draft changes nothing public.
   if (touchesPublicSite(null, post.status)) {

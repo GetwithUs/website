@@ -1,12 +1,17 @@
 import type { BrowserContext } from "@playwright/test";
 import {
+  clientIdByName,
+  clientOrder,
   clientRow,
   deleteClients,
   deletePosts,
   insertClient,
   insertPost,
+  holdClientLock,
   milestoneTitles,
   postSlug,
+  setDisplayOrder,
+  waitForLockWaiters,
 } from "./support/admin-content";
 import { createAdminSession, insertVerifiedLead, leadEvents } from "./support/db";
 import { baseUrl } from "./support/env";
@@ -268,6 +273,73 @@ test.describe("admin", () => {
       // The order is stored, so a reload (and the public list, which uses the same order) agrees.
       await page.reload();
       await expect(names).toHaveText([`${tag} C`, `${tag} B`, `${tag} A`]);
+    });
+
+    test("two admins moving clients at the same moment both get their move", async ({
+      context,
+    }) => {
+      const stamp = Date.now();
+      const tag = `E2E Race ${stamp}`;
+      const [a, b, c] = [
+        await insertClient(`${tag} A`, `e2e-race-${stamp}-a`),
+        await insertClient(`${tag} B`, `e2e-race-${stamp}-b`),
+        await insertClient(`${tag} C`, `e2e-race-${stamp}-c`),
+      ];
+      created.clients.push(a!, b!, c!);
+      await signIn(context);
+      const move = (id: string, swapWith: string) =>
+        context.request.post("/api/v1/clients/reorder", {
+          headers: { origin: baseUrl },
+          data: { id, swapWith },
+        });
+
+      // Both admins see A B C. One moves C up, the other moves B up, and both requests queue
+      // behind a held row lock in that order, so the second runs right after the first commits.
+      const release = await holdClientLock(a!);
+      const first = move(c!, b!);
+      await waitForLockWaiters(1);
+      const second = move(b!, a!);
+      await waitForLockWaiters(2);
+      await release();
+
+      expect((await first).status()).toBe(200);
+      expect((await second).status()).toBe(200);
+      // C up gives A C B; then B swaps with A in that order: B C A. Working from the order read
+      // before the wait, the second request used to put C back (B A C).
+      expect(await clientOrder(tag)).toEqual([`${tag} B`, `${tag} C`, `${tag} A`]);
+    });
+
+    test("a new client goes after every existing one, even after a reorder", async ({
+      page,
+      context,
+    }) => {
+      const stamp = Date.now();
+      const tag = `E2E Last ${stamp}`;
+      const a = await insertClient(`${tag} A`, `e2e-last-${stamp}-a`);
+      const b = await insertClient(`${tag} B`, `e2e-last-${stamp}-b`);
+      created.clients.push(a, b);
+      // As the clients list numbers them after any move: 0, 1, 2...
+      await setDisplayOrder(a, 0);
+      await setDisplayOrder(b, 1);
+      await signIn(context);
+
+      await page.goto("/admin/clients/new");
+      await expect(page.getByLabel("Display order", { exact: true })).toHaveValue("");
+      await page.getByLabel(/^Name/).fill(`${tag} C`);
+      await page.getByLabel(/^Industry/).fill("Retail");
+      await page.getByLabel(/^Tagline/).fill("A short line about the client.");
+      await page.getByRole("button", { name: "Create client" }).click();
+      await expect(page.getByText("Client created")).toBeVisible();
+      const newId = await clientIdByName(`${tag} C`);
+      if (newId) created.clients.push(newId);
+
+      expect(await clientOrder(tag)).toEqual([`${tag} A`, `${tag} B`, `${tag} C`]);
+      await page.goto(`/admin/clients?q=${encodeURIComponent(tag)}`);
+      await expect(page.locator("tbody tr td:nth-child(2)")).toHaveText([
+        `${tag} A`,
+        `${tag} B`,
+        `${tag} C`,
+      ]);
     });
 
     test("an edit page for a malformed id is a 404, not a server error", async ({

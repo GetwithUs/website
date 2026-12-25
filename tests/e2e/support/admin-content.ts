@@ -1,4 +1,6 @@
+import postgres from "postgres";
 import { sql } from "./db";
+import { databaseUrl } from "./env";
 
 /*
  * Clients and blog posts for the admin specs, written straight to the test database. Every row is
@@ -25,6 +27,60 @@ export async function clientRow(id: string) {
     select slug, display_order, logo_url from clients where id = ${id}
   `;
   return row;
+}
+
+export async function setDisplayOrder(id: string, displayOrder: number): Promise<void> {
+  await sql()`update clients set display_order = ${displayOrder} where id = ${id}`;
+}
+
+/** Names of the clients whose name starts with the prefix, in the site's display order. */
+export async function clientOrder(namePrefix: string): Promise<string[]> {
+  const rows = await sql()<{ name: string }[]>`
+    select name from clients where name like ${namePrefix + "%"}
+    order by display_order, created_at, id
+  `;
+  return rows.map((row) => row.name);
+}
+
+/**
+ * Locks one client row from a separate connection until the returned function is called, so
+ * requests that need that row queue behind it in a known order.
+ */
+export async function holdClientLock(id: string): Promise<() => Promise<void>> {
+  const holder = postgres(databaseUrl, { max: 1, onnotice: () => undefined });
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let locked!: () => void;
+  const isLocked = new Promise<void>((resolve) => (locked = resolve));
+  const done = holder.begin(async (tx) => {
+    await tx`select id from clients where id = ${id} for update`;
+    locked();
+    await released;
+  });
+  await isLocked;
+  return async () => {
+    release();
+    await done;
+    await holder.end();
+  };
+}
+
+/** Waits until at least this many queries in the test database are waiting for a lock. */
+export async function waitForLockWaiters(count: number): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const [row] = await sql()<{ waiting: number }[]>`
+      select count(*)::int as waiting from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'
+    `;
+    if (row.waiting >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Fewer than ${count} queries ever waited for a lock`);
+}
+
+export async function clientIdByName(name: string): Promise<string | undefined> {
+  const [row] = await sql()<{ id: string }[]>`select id from clients where name = ${name}`;
+  return row?.id;
 }
 
 export async function milestoneTitles(clientId: string): Promise<string[]> {

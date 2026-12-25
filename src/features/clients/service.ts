@@ -280,6 +280,14 @@ export async function uniqueSlug(base: string): Promise<string> {
   return candidate;
 }
 
+/** The display_order that puts a new client after every existing one. */
+export async function nextDisplayOrder(): Promise<number> {
+  const [row] = await db
+    .select({ next: sql<number>`coalesce(max(${clients.displayOrder}), -1) + 1` })
+    .from(clients);
+  return Number(row?.next ?? 0);
+}
+
 export async function createClient(data: NewClient): Promise<Client> {
   const rows = await db.insert(clients).values(data).returning();
   return rows[0]!;
@@ -298,15 +306,22 @@ type OrderedClient = Pick<Client, "id" | "slug" | "status">;
 
 /**
  * Swaps two clients' places in CLIENT_ORDER (the admin's "move up" and "move down" pass the
- * neighbour shown in the table) and renumbers every client (swapAndRenumber), in one transaction
- * with the rows locked so two admins reordering at once cannot interleave. Returns the two
- * clients, or null when either does not exist.
+ * neighbour shown in the table) and renumbers every client (swapAndRenumber), in one transaction.
+ *
+ * Two admins reordering at once must queue, and the second must work from the order the first
+ * wrote. So every client row is locked first, always in id order (one lock order for every
+ * request, so they cannot deadlock), and the order is read in a second statement. Under READ
+ * COMMITTED a locking SELECT that had to wait returns the rows' newest values but keeps the order
+ * it sorted them in before waiting; renumbering from that stale order would undo the other move.
+ * A new statement sees everything committed before it. Returns the two clients, or null when
+ * either does not exist.
  */
 export async function swapClientOrder(
   id: string,
   otherId: string,
 ): Promise<[OrderedClient, OrderedClient] | null> {
   return db.transaction(async (tx) => {
+    await tx.select({ id: clients.id }).from(clients).orderBy(asc(clients.id)).for("update");
     const rows = await tx
       .select({
         id: clients.id,
@@ -315,8 +330,7 @@ export async function swapClientOrder(
         displayOrder: clients.displayOrder,
       })
       .from(clients)
-      .orderBy(...CLIENT_ORDER)
-      .for("update");
+      .orderBy(...CLIENT_ORDER);
     const writes = swapAndRenumber(rows, id, otherId);
     const first = rows.find((row) => row.id === id);
     const second = rows.find((row) => row.id === otherId);

@@ -1,9 +1,10 @@
 import { revalidatePath } from "next/cache";
-import { adminWriteError, isUniqueViolation, slugTaken } from "@/features/admin/api";
+import { adminWriteError, insertWithSlug, slugTaken } from "@/features/admin/api";
 import {
   CLIENTS_TAG,
   createClient,
   isSlugTaken,
+  nextDisplayOrder,
   slugify,
   uniqueSlug,
 } from "@/features/clients/service";
@@ -14,7 +15,7 @@ import { expireTag, touchesPublicSite } from "@/lib/revalidate";
 /**
  * POST /api/v1/clients: admin only. Public reads go through the cached service. A slug the admin
  * chose is kept as is (409 when another client has it); without one, a free slug is made from
- * the name.
+ * the name. Without a displayOrder the client goes last.
  */
 export const POST = withHandler(async (request, { requestId }) => {
   const denied = await adminWriteError(request);
@@ -25,27 +26,30 @@ export const POST = withHandler(async (request, { requestId }) => {
   const data = body.data;
 
   if (data.slug && (await isSlugTaken(data.slug))) return fail(slugTaken("client"), requestId);
-  const slug = data.slug ?? (await uniqueSlug(slugify(data.name) || `client-${Date.now()}`));
+  const displayOrder = data.displayOrder ?? (await nextDisplayOrder());
 
-  let client;
-  try {
-    client = await createClient({
-      ...data,
-      slug,
-      industry: data.industry ?? "",
-      tagline: data.tagline ?? "",
-      servicesDelivered: data.servicesDelivered ?? [],
-      techStack: data.techStack ?? [],
-      resultHighlights: data.resultHighlights ?? [],
-      linkType: data.linkType ?? "none",
-      status: data.status ?? "draft",
-      startDate: data.startDate ? new Date(data.startDate) : null,
-      endDate: data.endDate ? new Date(data.endDate) : null,
-    });
-  } catch (error) {
-    if (isUniqueViolation(error)) return fail(slugTaken("client"), requestId);
-    throw error;
-  }
+  const created = await insertWithSlug(
+    "client",
+    data.slug,
+    () => uniqueSlug(slugify(data.name) || `client-${Date.now()}`),
+    (slug) =>
+      createClient({
+        ...data,
+        slug,
+        displayOrder,
+        industry: data.industry ?? "",
+        tagline: data.tagline ?? "",
+        servicesDelivered: data.servicesDelivered ?? [],
+        techStack: data.techStack ?? [],
+        resultHighlights: data.resultHighlights ?? [],
+        linkType: data.linkType ?? "none",
+        status: data.status ?? "draft",
+        startDate: data.startDate ? new Date(data.startDate) : null,
+        endDate: data.endDate ? new Date(data.endDate) : null,
+      }),
+  );
+  if (!created.ok) return fail(created.error, requestId);
+  const client = created.data;
 
   // A new draft changes nothing public.
   if (touchesPublicSite(null, client.status)) {

@@ -196,7 +196,10 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
     client?.endDate ? client.endDate.toISOString().split("T")[0] : "",
   );
   const [isFeatured, setIsFeatured] = useState(client?.isFeatured ?? false);
-  const [displayOrder, setDisplayOrder] = useState(client?.displayOrder ?? 0);
+  // Sent only once the admin changes it: a new client then goes last (the API's default), and a
+  // save never puts back a number that a reorder in the clients list has changed since.
+  const [displayOrder, setDisplayOrder] = useState<number | null>(client?.displayOrder ?? null);
+  const [displayOrderChanged, setDisplayOrderChanged] = useState(false);
   const [status, setStatus] = useState<"draft" | "published">(client?.status ?? "draft");
   const [milestones, setMilestones] = useState<MilestoneRow[]>(
     (initialMilestones ?? []).map((m) => ({
@@ -314,7 +317,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
       startDate: startDate ? new Date(startDate).toISOString() : null,
       endDate: endDate ? new Date(endDate).toISOString() : null,
       isFeatured,
-      displayOrder,
+      displayOrder: displayOrderChanged && displayOrder !== null ? displayOrder : undefined,
       status,
     };
 
@@ -794,6 +797,7 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               </div>
               <input
                 type="date"
+                aria-label={`Milestone ${i + 1} date`}
                 value={m.milestoneDate}
                 onChange={(e) => updateMilestone(i, "milestoneDate", e.target.value)}
                 className={inputClasses}
@@ -846,8 +850,12 @@ export default function ClientForm({ client, milestones: initialMilestones }: Cl
               id="cf-order"
               type="number"
               min={0}
-              value={displayOrder}
-              onChange={(e) => setDisplayOrder(Number(e.target.value))}
+              value={displayOrder ?? ""}
+              placeholder="Last"
+              onChange={(e) => {
+                setDisplayOrderChanged(true);
+                setDisplayOrder(e.target.value === "" ? null : Number(e.target.value));
+              }}
               {...invalidProps("cf-order", fieldErrors.displayOrder)}
               className="w-20 rounded-control border border-line bg-card px-2 py-1.5 text-sm text-ink aria-invalid:border-err"
             />

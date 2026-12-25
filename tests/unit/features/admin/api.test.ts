@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const auth = vi.hoisted(() => ({ getAdmin: vi.fn() }));
 vi.mock("@/features/admin/auth", () => auth);
 
-const { adminWriteError, isRecordId, isUniqueViolation, slugTaken } =
+const { adminWriteError, insertWithSlug, isRecordId, isUniqueViolation, slugTaken } =
   await import("@/features/admin/api");
 const { DrizzleQueryError } = await import("drizzle-orm/errors");
 
@@ -79,5 +79,56 @@ describe("isUniqueViolation", () => {
     expect(isUniqueViolation(new Error("timeout"))).toBe(false);
     expect(isUniqueViolation({ code: "23505" })).toBe(false);
     expect(isUniqueViolation(undefined)).toBe(false);
+  });
+});
+
+describe("insertWithSlug", () => {
+  const taken = () =>
+    new DrizzleQueryError(
+      "insert ...",
+      [],
+      Object.assign(new Error("duplicate"), { code: "23505" }),
+    );
+
+  it("inserts under the chosen slug, and a race for it is the slug field's 409", async () => {
+    const insert = vi.fn(async (slug: string) => ({ slug }));
+    expect(await insertWithSlug("client", "acme", vi.fn(), insert)).toEqual({
+      ok: true,
+      data: { slug: "acme" },
+    });
+
+    insert.mockRejectedValueOnce(taken());
+    const raced = await insertWithSlug("client", "acme", vi.fn(), insert);
+    expect(!raced.ok && raced.error.details).toEqual({
+      fieldErrors: { slug: [expect.stringContaining("Another client")] },
+    });
+  });
+
+  it("generates the slug again when a parallel create took it, instead of a 409", async () => {
+    const generate = vi.fn().mockResolvedValueOnce("acme").mockResolvedValueOnce("acme-2");
+    const insert = vi
+      .fn()
+      .mockRejectedValueOnce(taken())
+      .mockImplementation(async (slug: string) => ({ slug }));
+    expect(await insertWithSlug("client", undefined, generate, insert)).toEqual({
+      ok: true,
+      data: { slug: "acme-2" },
+    });
+    expect(generate).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up after five generated slugs with a conflict that names no field", async () => {
+    const insert = vi.fn().mockRejectedValue(taken());
+    const result = await insertWithSlug("post", undefined, async () => "hello", insert);
+    expect(insert).toHaveBeenCalledTimes(5);
+    expect(!result.ok && result.error.code).toBe("CONFLICT");
+    expect(!result.ok && result.error.details).toBeUndefined();
+  });
+
+  it("lets any other failure through to withHandler", async () => {
+    const insert = vi.fn().mockRejectedValue(new Error("connection reset"));
+    await expect(insertWithSlug("post", "hello", vi.fn(), insert)).rejects.toThrow(
+      "connection reset",
+    );
   });
 });

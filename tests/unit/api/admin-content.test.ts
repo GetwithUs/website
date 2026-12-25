@@ -19,6 +19,7 @@ const clients = vi.hoisted(() => ({
   deleteClient: vi.fn(),
   getClientById: vi.fn(),
   isSlugTaken: vi.fn(),
+  nextDisplayOrder: vi.fn(),
   slugify: (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
   swapClientOrder: vi.fn(),
   uniqueSlug: vi.fn(),
@@ -115,6 +116,7 @@ beforeEach(() => {
   clients.updateClient.mockImplementation(async (id, data) => ({ ...existingClient, ...data, id }));
   clients.createClient.mockImplementation(async (data) => ({ id: ID, ...data }));
   clients.uniqueSlug.mockImplementation(async (base: string) => base);
+  clients.nextDisplayOrder.mockResolvedValue(7);
   blog.getPostById.mockResolvedValue(existingPost);
   blog.isSlugTaken.mockResolvedValue(false);
   blog.updatePost.mockImplementation(async (id, data) => ({ ...existingPost, ...data, id }));
@@ -261,6 +263,28 @@ describe("POST /api/v1/clients", () => {
     expect(response.status).toBe(201);
     expect(clients.uniqueSlug).toHaveBeenCalledWith("acme");
     expect(clients.createClient).toHaveBeenCalledWith(expect.objectContaining({ slug: "acme-2" }));
+  });
+
+  it("puts a client sent without a display order last", async () => {
+    const response = await call(clientsRoute.POST, { method: "POST", body: { name: "Acme" } });
+    expect(response.status).toBe(201);
+    expect(clients.createClient).toHaveBeenCalledWith(expect.objectContaining({ displayOrder: 7 }));
+  });
+
+  it("keeps a display order the admin chose", async () => {
+    await call(clientsRoute.POST, { method: "POST", body: { name: "Acme", displayOrder: 0 } });
+    expect(clients.nextDisplayOrder).not.toHaveBeenCalled();
+    expect(clients.createClient).toHaveBeenCalledWith(expect.objectContaining({ displayOrder: 0 }));
+  });
+
+  it("takes the next free slug when a parallel create took the generated one", async () => {
+    clients.uniqueSlug.mockResolvedValueOnce("acme").mockResolvedValueOnce("acme-2");
+    clients.createClient
+      .mockRejectedValueOnce(uniqueViolation())
+      .mockImplementation(async (data) => ({ id: ID, ...data }));
+    const response = await call(clientsRoute.POST, { method: "POST", body: { name: "Acme" } });
+    expect(response.status).toBe(201);
+    expect(response.body.data.client.slug).toBe("acme-2");
   });
 });
 

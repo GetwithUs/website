@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { getAdmin } from "@/features/admin/auth";
-import { AppError, forbidden, unauthorized } from "@/lib/errors";
+import { AppError, conflict, forbidden, unauthorized } from "@/lib/errors";
+import { err, ok, type Result } from "@/lib/result";
 import { verifyOrigin } from "@/server/request";
 
 /*
- * Shared checks for the admin content API (/api/v1/blog and /api/v1/clients). Every route there
- * writes, so each one runs adminWriteError first, inside withHandler.
+ * Shared checks for the admin content API (/api/v1/blog and /api/v1/clients). Every JSON route
+ * there writes, so each one runs adminWriteError first, inside withHandler. The two image upload
+ * routes (multipart, outside the envelope) do their own checks.
  */
 
 /**
@@ -41,4 +43,33 @@ export function isUniqueViolation(error: unknown): boolean {
     current = current.cause;
   }
   return false;
+}
+
+/** Attempts for a generated slug: each one after a race takes the next free suffix. */
+const GENERATED_SLUG_ATTEMPTS = 5;
+
+/**
+ * Inserts a post or client under the slug the admin chose (409 on the slug field if it is taken,
+ * even in a race) or, when none was sent, under a generated one. A generated slug that a parallel
+ * create takes first is not the admin's problem, so it is generated again (the next free suffix)
+ * instead of answering "another client already uses this slug" for a slug they never sent.
+ */
+export async function insertWithSlug<T>(
+  kind: "post" | "client",
+  chosen: string | undefined,
+  generate: () => Promise<string>,
+  insert: (slug: string) => Promise<T>,
+): Promise<Result<T>> {
+  for (let attempt = 1; ; attempt++) {
+    const slug = chosen ?? (await generate());
+    try {
+      return ok(await insert(slug));
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      if (chosen) return err(slugTaken(kind));
+      if (attempt >= GENERATED_SLUG_ATTEMPTS) {
+        return err(conflict(`Several ${kind}s with this name were saved at once. Save again.`));
+      }
+    }
+  }
 }
