@@ -41,7 +41,9 @@ export default function RevealText({ text, as: Tag = "h2", id, className }: Reve
         element.dataset.reveal = "shown";
         observer.disconnect();
       },
-      { rootMargin: "0px 0px -8% 0px" },
+      // As in Reveal: the huge top margin counts a heading already above the screen as entered,
+      // so a fast scroll past it between two frames can't leave it hidden above the reader.
+      { rootMargin: "100000px 0px -8% 0px" },
     );
     observer.observe(element);
     return () => {
