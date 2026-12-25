@@ -5,10 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useOnScreen } from "@/components/motion/useOnScreen";
-import { STILL_ONLY_QUERY, useSceneIntent } from "@/components/three/hooks/useSceneIntent";
+import { useSceneIntent } from "@/components/three/hooks/useSceneIntent";
 import SceneErrorBoundary from "@/components/three/SceneErrorBoundary";
 import { clientInitials } from "@/features/clients/initials";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 
 type ClientSceneCard = {
@@ -100,15 +99,15 @@ type ClientsScene3DProps = {
  * Lazy-loading wrapper for the 3D clients ring.
  *
  * Rendering lifecycle (matches WebGLModel's pattern):
- *  1. The CSS fallback is always visible.
+ *  1. The plain cards show in the scene's box until the ring is live, the
+ *     way WebGLModel shows its still drawing.
  *  2. The WebGL probe runs only after the visitor's first scroll, pointer
  *     move, or key press (useSceneIntent) and once the section is near the
  *     viewport (IntersectionObserver + 300 px rootMargin). This keeps the GPU
  *     process and three.js out of the initial page load.
  *  3. Once near AND probed, the Canvas is mounted.
- *  4. If WebGL is unavailable, the context is lost, or SceneErrorBoundary
- *     catches an error, the CSS fallback stays permanently. Phones and
- *     tablets (STILL_ONLY_QUERY) always get the CSS fallback.
+ *  4. If WebGL is unavailable or the context is lost, the cards stay
+ *     permanently. Phones and tablets never get past step 1 (useSceneIntent).
  */
 export default function ClientsScene3D({
   clients,
@@ -129,7 +128,6 @@ export default function ClientsScene3D({
 
   const reduce = useReducedMotion();
   const intent = useSceneIntent();
-  const stillOnly = useMediaQuery(STILL_ONLY_QUERY);
 
   // Set up the near-viewport observer once.
   useEffect(() => {
@@ -181,9 +179,7 @@ export default function ClientsScene3D({
         aria-hidden="true"
         style={{ touchAction: "pan-y" }}
       >
-        {stillOnly || canRender3D === false || clients.length === 0 ? (
-          <SceneFallback clients={clients} hidden />
-        ) : shouldRender ? (
+        {shouldRender ? (
           <SceneErrorBoundary>
             <ClientsRing
               clients={clients}
@@ -194,8 +190,8 @@ export default function ClientsScene3D({
             />
           </SceneErrorBoundary>
         ) : (
-          /* Transparent placeholder while probing or waiting for near */
-          <div className={`${height} bg-transparent`} />
+          /* The cards until the ring is live, and for good without WebGL or on phones */
+          <SceneFallback clients={clients} hidden />
         )}
       </div>
     </div>

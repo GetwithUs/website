@@ -11,23 +11,26 @@ const INTENT = ["scroll", "wheel", "pointermove", "pointerdown", "keydown", "tou
  * three.js alone is about 180 KB gzipped, and starting a scene cost phones
  * over a second of busy main thread for a decorative picture.
  */
-export const STILL_ONLY_QUERY = "(max-width: 767px), (pointer: coarse)";
+const STILL_ONLY_QUERY = "(max-width: 767px), (pointer: coarse)";
 
 /**
  * True from the visitor's first scroll, pointer move or press, touch, or key
  * press anywhere on the page; until then a 3D scene shows its still drawing, so
  * nothing of it is in a page-load measurement (docs/decisions/0014). Never true
- * on phones and tablets (STILL_ONLY_QUERY), so they never download three.js.
+ * while the window is phone or tablet sized (STILL_ONLY_QUERY), so phones never
+ * download three.js; that is checked at each interaction, so a window opened
+ * narrow and then widened gets its 3D on the next one.
  */
 export function useSceneIntent(): boolean {
   const [intent, setIntent] = useState(false);
 
   useEffect(() => {
-    if (window.matchMedia(STILL_ONLY_QUERY).matches) return;
+    const stillOnly = window.matchMedia(STILL_ONLY_QUERY);
     function stop() {
       for (const name of INTENT) window.removeEventListener(name, start);
     }
     function start() {
+      if (stillOnly.matches) return;
       stop();
       setIntent(true);
     }
