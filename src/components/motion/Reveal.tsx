@@ -44,7 +44,11 @@ export default function Reveal({ as, children, className, ...props }: RevealProp
           observer.disconnect();
         }
       },
-      { rootMargin: "0px 0px -6% 0px" },
+      // The huge top margin counts a block that is already above the screen as entered. A fast
+      // scroll while the page is busy (a large image decoding) can carry a block from below the
+      // screen to above it between two frames; with a plain viewport it would never intersect
+      // and would stay hidden above the reader until they scrolled back to it.
+      { rootMargin: "100000px 0px -6% 0px" },
     );
 
     observer.observe(element);
