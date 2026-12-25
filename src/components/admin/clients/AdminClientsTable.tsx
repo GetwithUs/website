@@ -76,12 +76,16 @@ export default function AdminClientsTable({
     button?.focus();
   }, [clients, refreshing]);
 
-  function navigate(params: Record<string, string | undefined>) {
+  function listUrl(params: Record<string, string | undefined>) {
     const sp = new URLSearchParams();
     if (params.q) sp.set("q", params.q);
     if (params.status) sp.set("status", params.status);
     if (params.page && params.page !== "1") sp.set("page", params.page);
-    router.push(`/admin/clients?${sp.toString()}`);
+    return `/admin/clients?${sp.toString()}`;
+  }
+
+  function navigate(params: Record<string, string | undefined>) {
+    router.push(listUrl(params));
   }
 
   function handleSearch(e: React.FormEvent) {
@@ -144,7 +148,16 @@ export default function AdminClientsTable({
     const message = `${client.name} moved to place ${neighbour.position + 1}.`;
     setAnnouncement("");
     requestAnimationFrame(() => setAnnouncement(message));
-    startRefresh(() => router.refresh());
+    // Across a page edge the client is now on the page before or after: go there (same search and
+    // filter), so it is still in view and focus can follow it. Otherwise refresh this page.
+    const crossed = neighbour === before ? page - 1 : neighbour === after ? page + 1 : null;
+    startRefresh(() => {
+      if (crossed === null) router.refresh();
+      else
+        router.push(
+          listUrl({ q: initialQ || undefined, status: initialStatus, page: String(crossed) }),
+        );
+    });
   }
 
   async function handleDelete(client: ClientView) {

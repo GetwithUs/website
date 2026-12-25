@@ -503,15 +503,33 @@ test.describe("admin", () => {
       await signIn(context);
       const names = page.locator("tbody tr td:nth-child(2)");
 
-      // Page 2 holds only the 21st client; its "Move up" swaps it with the last row of page 1.
-      await page.goto(`/admin/clients?q=${encodeURIComponent(tag)}&page=2`);
-      await expect(names).toHaveText([name(20)]);
-      await page.getByRole("button", { name: `Move ${name(20)} up`, exact: true }).click();
+      const button = (i: number, direction: "up" | "down") =>
+        page.getByRole("button", { name: `Move ${name(i)} ${direction}`, exact: true });
+
+      // Page 1's last row moves down across the edge (swapping with page 2's only row): the list
+      // goes to page 2, where the moved client now is, and keyboard focus follows it there (to
+      // "Move up", as it is the last client and "Move down" is disabled).
+      await page.goto(`/admin/clients?q=${encodeURIComponent(tag)}`);
+      await expect(names).toHaveCount(20);
+      await button(19, "down").focus();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/page=2/);
       await expect(names).toHaveText([name(19)]);
+      await expect(button(19, "up")).toBeFocused();
       expect((await clientOrder(tag)).slice(-2)).toEqual([name(20), name(19)]);
+
+      // And back up across the edge: page 1 again, focus on the same client's "Move up".
+      await page.keyboard.press("Enter");
+      await expect(page).not.toHaveURL(/page=2/);
+      await expect(names).toHaveCount(20);
+      await expect(names.last()).toHaveText(name(19));
+      await expect(button(19, "up")).toBeFocused();
+      expect((await clientOrder(tag)).slice(-2)).toEqual([name(19), name(20)]);
 
       // Deleting the only client on the last page shows the last page that still has clients,
       // not "No clients yet".
+      await page.goto(`/admin/clients?q=${encodeURIComponent(tag)}&page=2`);
+      await expect(names).toHaveText([name(20)]);
       page.once("dialog", (dialog) => void dialog.accept());
       await page.getByRole("button", { name: "Delete" }).click();
       await expect(page).not.toHaveURL(/page=2/);
@@ -528,6 +546,10 @@ test.describe("admin", () => {
         await page.goto(path);
         await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
       }
+      // A page number out of range is read as page 1, not a failed query.
+      await page.goto("/admin/clients?page=1e20");
+      await expect(page.getByRole("heading", { name: "Clients", exact: true })).toBeVisible();
+      await expect(page.getByText("Could not load clients")).toHaveCount(0);
     });
   });
 });
