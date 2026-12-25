@@ -52,9 +52,9 @@ export function isAddressRefusal(error: AppError): boolean {
 /**
  * The answer when the email provider refused the address outright (no such
  * mailbox or domain): the visitor's to fix, like a typo, so it is a validation
- * error on the email field. It is not recorded as a failed code email, so it
- * alerts nobody and the lead is not kept longer; a bot cannot use a made-up
- * domain to put its text in front of the team.
+ * error on the email field. It is not a failed code email, so it alerts nobody
+ * and the lead is not kept longer; a bot cannot use a made-up domain to put its
+ * text in front of the team.
  */
 export function addressRefused(): AppError {
   return validationError(ADDRESS_REFUSED, { fieldErrors: { email: [ADDRESS_REFUSED] } });
@@ -93,8 +93,11 @@ export async function sendCodeEmail(
 }
 
 /**
- * Records that a code email did not go out, on the lead's timeline. That event
- * also keeps the unconfirmed lead for 30 days instead of 7 (see
+ * Records on the lead's timeline that a code email did not go out, with the
+ * provider's reason. A refused address becomes `verification_address_refused`:
+ * only a trace, so a wrong call is visible in the admin, with no alert and the
+ * normal 7 days. Anything else becomes `verification_send_failed`, which also
+ * keeps the unconfirmed lead for 30 days instead of 7 (see
  * deleteUnverifiedLeadsBefore), so the team can still reply to it.
  */
 export async function recordCodeEmailFailure(
@@ -102,13 +105,16 @@ export async function recordCodeEmailFailure(
   error: AppError,
   data: { resend?: boolean } = {},
 ): Promise<void> {
+  const type = isAddressRefusal(error)
+    ? "verification_address_refused"
+    : "verification_send_failed";
   // The provider's own words: an Error from SMTP, or a { name, message } object from Resend.
   const cause: unknown = error.cause ?? error;
   const message =
     typeof cause === "object" && cause !== null && "message" in cause
       ? String(cause.message)
       : String(cause);
-  const recorded = await recordLeadEvent(leadId, "verification_send_failed", "system", {
+  const recorded = await recordLeadEvent(leadId, type, "system", {
     ...data,
     error: message.slice(0, 300),
   });
@@ -238,11 +244,11 @@ export async function resendCode(
     verificationId: replaced.data.id,
   });
   if (!sent.ok) {
+    await recordCodeEmailFailure(leadId, sent.error, { resend: true });
     if (isAddressRefusal(sent.error)) {
       logger.warn("Verification code address refused", { leadId });
       return err(addressRefused());
     }
-    await recordCodeEmailFailure(leadId, sent.error, { resend: true });
     return sent;
   }
   await recordLeadEvent(leadId, "verification_sent", "system", { resend: true });

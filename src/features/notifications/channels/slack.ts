@@ -80,6 +80,15 @@ function slackMessage(payload: NotificationPayload) {
     blocks: [
       // plain_text is never parsed, so the title needs no escaping here.
       { type: "header", text: { type: "plain_text", text: payload.title.slice(0, 150) } },
+      // A failed code email says what to do; other kinds show only the lead's fields.
+      ...(payload.kind === "lead_code_failed"
+        ? [
+            {
+              type: "section",
+              text: { type: "mrkdwn", text: slackText(payload.body, 3000), verbatim: true },
+            },
+          ]
+        : []),
       {
         type: "section",
         fields: payload.details.slice(0, 10).map((detail) => {
@@ -116,7 +125,10 @@ const DISCORD_EMBED_BUDGET = 5500;
  */
 function discordMessage(payload: NotificationPayload) {
   const title = "Open in admin";
-  let budget = DISCORD_EMBED_BUDGET - title.length;
+  // A failed code email says what to do; other kinds show only the lead's fields.
+  const description =
+    payload.kind === "lead_code_failed" ? discordText(payload.body, 1000) : undefined;
+  let budget = DISCORD_EMBED_BUDGET - title.length - (description?.length ?? 0);
   const fields: { name: string; value: string }[] = [];
   for (const detail of payload.details.slice(0, 25)) {
     const field = { name: discordText(detail.label, 256), value: discordText(detail.value, 1024) };
@@ -127,7 +139,7 @@ function discordMessage(payload: NotificationPayload) {
   return {
     content: discordText(payload.title, 2000),
     allowed_mentions: { parse: [] },
-    embeds: [{ title, url: payload.adminUrl, fields }],
+    embeds: [{ title, url: payload.adminUrl, description, fields }],
   };
 }
 

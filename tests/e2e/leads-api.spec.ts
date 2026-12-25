@@ -176,6 +176,34 @@ test.describe("lead integrity", () => {
     expect(codes.fresh).toBe(1);
   });
 
+  test("a resend re-checks the lead under its lock when the team moves it meanwhile", async ({
+    request,
+  }) => {
+    const lead = await insertPendingLead({ codeAgeSeconds: 120 });
+    const admin = postgres(databaseUrl, { max: 1, prepare: false, onnotice: () => undefined });
+    let resending: Promise<APIResponse> | undefined;
+    try {
+      await admin.begin(async (tx) => {
+        // A status change not yet committed: the resend's first check still sees a
+        // pending lead, then waits for this row at the lock inside replaceVerification.
+        await tx`update leads set status = 'contacted' where id = ${lead.id}`;
+        resending = resend(request, lead.id);
+        await expect.poll(sessionsWaitingOnLocks).toBeGreaterThan(0);
+      });
+    } finally {
+      await admin.end();
+    }
+    const response = await resending!;
+    expect(response.status()).toBe(409);
+    const [codes] = await sql<{ fresh: number; total: number }[]>`
+      select count(*) filter (where consumed_at is null)::int as fresh, count(*)::int as total
+      from email_verifications where lead_id = ${lead.id}
+    `;
+    // The original code only: nothing was replaced and no email went out.
+    expect(codes).toEqual({ fresh: 1, total: 1 });
+    expect(await eventTypes(lead.id)).not.toContain("verification_sent");
+  });
+
   test("no new code for a lead the team already moved", async ({ request }) => {
     const lead = await insertPendingLead({ status: "spam", codeAgeSeconds: 120 });
     const response = await resend(request, lead.id);

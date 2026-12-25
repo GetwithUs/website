@@ -56,7 +56,7 @@ export default function LeadReceived({
         style={{ fontSize: 13, lineHeight: "20px", color: emailColors.muted, margin: "16px 0 0" }}
       >
         {unconfirmed
-          ? "We could not email this person their verification code, so the address is not confirmed. They can ask for a new code on the site; if they do not confirm, reply to them directly."
+          ? "We could not email this person their verification code, so the lead is still awaiting verification. They can ask for a new code on the site. If you reply to them directly, move the lead out of Awaiting verification in the admin to keep it: unconfirmed leads are deleted after 30 days."
           : "The email address on this lead was confirmed with a one-time code."}
       </Text>
     </EmailLayout>

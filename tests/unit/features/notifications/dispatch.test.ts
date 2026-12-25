@@ -210,7 +210,30 @@ describe("notifyCodeEmailFailed", () => {
       .mock.calls.map(([line]) => String(line))
       .join("\n");
     expect(printed).toContain("Subject: Code email failed: project brief from Test Lead");
-    expect(printed).toContain("not confirmed");
+    expect(printed).toContain("still awaiting verification");
+    expect(printed).toContain("move the lead out of Awaiting verification in the admin to keep it");
+    expect(repository.insertNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining("move the lead out of Awaiting verification"),
+      }),
+    );
+  });
+
+  it("tells the team in Slack and Discord how to keep the lead", async () => {
+    const fetchMock = stubFetch((url) => (url.includes("discord") ? 204 : 200));
+    const pending: Lead = { ...lead, status: "pending_verification", emailVerifiedAt: null };
+    await notifyCodeEmailFailed(pending, {
+      channels: [slackChannel(SLACK_URL), slackChannel("https://discord.com/api/webhooks/1/token")],
+    });
+    const bodies = (fetchMock.mock.calls as unknown as [string, RequestInit][]).map(([, init]) =>
+      JSON.parse(String(init.body)),
+    );
+    expect(bodies[0].blocks[1].text.text).toContain(
+      "move the lead out of Awaiting verification in the admin to keep it",
+    );
+    expect(bodies[1].embeds[0].description).toContain(
+      "move the lead out of Awaiting verification in the admin to keep it",
+    );
   });
 });
 

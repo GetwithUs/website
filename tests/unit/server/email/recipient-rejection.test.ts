@@ -13,10 +13,33 @@ function smtpError(command: string, response: string) {
 
 describe("isRecipientRejection", () => {
   it("recognises an SMTP server refusing the mailbox or the domain", () => {
-    expect(
-      isRecipientRejection(smtpError("RCPT TO", "550 5.1.1 <x@example.com>: user unknown")),
-    ).toBe(true);
-    expect(isRecipientRejection(smtpError("RCPT TO", "550-5.1.2 domain not found"))).toBe(true);
+    const refused = [
+      "550 5.1.1 <x@example.com>: Recipient address rejected: User unknown",
+      "550-5.1.1 The email account that you tried to reach does not exist.\r\n550 5.1.1 typos - gsmtp",
+      "550 5.1.2 <x@made-up.invalid>: Recipient address rejected: Domain not found",
+      "553 5.1.3 Bad destination mailbox address syntax",
+      "551 5.1.6 Mailbox has moved",
+      "556 5.1.10 Recipient address has null MX",
+    ];
+    for (const response of refused) {
+      expect(isRecipientRejection(smtpError("RCPT TO", response)), response).toBe(true);
+    }
+  });
+
+  it("never blames the visitor for a refused sender, even when it comes back at RCPT TO", () => {
+    // Postfix delays a refused From address until RCPT TO (smtpd_delay_reject=yes).
+    const ours = [
+      "550 5.1.0 <no-reply@example.com>: Sender address rejected: User unknown in virtual mailbox table",
+      "550 5.1.7 Bad sender mailbox address syntax",
+      "550 5.1.8 <no-reply@example.com>: Sender address rejected: Domain not found",
+      "550 5.1.8 Access denied, bad outbound sender AS(42004)",
+      // A destination code, but the reply is about the sender.
+      "550 5.1.1 <no-reply@example.com>: Sender address rejected: unknown user",
+      "550 5.1.11 something new",
+    ];
+    for (const response of ours) {
+      expect(isRecipientRejection(smtpError("RCPT TO", response)), response).toBe(false);
+    }
   });
 
   it("treats policy refusals, temporary errors and transport failures as provider failures", () => {

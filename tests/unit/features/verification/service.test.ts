@@ -157,14 +157,20 @@ describe("resendCode", () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
-  it("asks for another address, records nothing, when the address is refused", async () => {
+  it("asks for another address, and leaves only a trace, when the address is refused", async () => {
     sendEmail.mockResolvedValue({
       ok: false,
       error: emailError(new Error("550 5.1.1 no such user"), { recipientRejected: true }),
     });
     const result = await resendCode(LEAD_ID, now);
     expect(!result.ok && result.error.code).toBe("VALIDATION_ERROR");
-    expect(leads.recordLeadEvent).not.toHaveBeenCalled();
+    expect(leads.recordLeadEvent).toHaveBeenCalledTimes(1);
+    expect(leads.recordLeadEvent).toHaveBeenCalledWith(
+      LEAD_ID,
+      "verification_address_refused",
+      "system",
+      { resend: true, error: "550 5.1.1 no such user" },
+    );
   });
 
   it("records a failed email on the lead and still reports the failure", async () => {

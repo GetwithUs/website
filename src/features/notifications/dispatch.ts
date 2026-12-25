@@ -148,6 +148,10 @@ export function notifyLeadVerified(
   );
 }
 
+/** How to keep a lead whose code email failed; repeated in the team email. */
+const CODE_FAILED_KEEP =
+  "If you reply to them directly, move the lead out of Awaiting verification in the admin to keep it: unconfirmed leads are deleted after 30 days.";
+
 /**
  * Tells the team that a visitor's verification code email failed. The enquiry is
  * stored but unconfirmed, so someone may need to reply to it directly. In-app,
@@ -158,7 +162,7 @@ export function notifyCodeEmailFailed(
   options: DispatchOptions = {},
 ): Promise<Result<DispatchResult>> {
   const title = `Code email failed: ${leadKind(lead)} from ${lead.name}${lead.company ? ` (${lead.company})` : ""}`;
-  const body = `We could not email ${lead.name} their verification code, so this ${leadKind(lead)} is not confirmed yet. They can ask for a new code; if they do not confirm, reply to them directly.`;
+  const body = `We could not email ${lead.name} their verification code, so this ${leadKind(lead)} is still awaiting verification. They can ask for a new code. ${CODE_FAILED_KEEP}`;
   const href = adminPath(lead);
   return dispatch(
     { kind: "lead_code_failed", title, body, href, leadId: lead.id },

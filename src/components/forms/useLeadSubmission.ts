@@ -45,11 +45,12 @@ export function useLeadSubmission() {
     }
 
     const { code, details, message } = result.error;
-    if (code === "VALIDATION_ERROR" && details?.fieldErrors)
-      onFieldErrors(details.fieldErrors as FieldErrors);
+    const fieldErrors = code === "VALIDATION_ERROR" ? details?.fieldErrors : undefined;
+    if (fieldErrors) onFieldErrors(fieldErrors as FieldErrors);
     // A rejected token is usually stale; the next attempt gets a fresh one.
     if (code === "BOT_CHECK_FAILED") token.refresh();
-    setFormError(errorCopy(code, { message }));
+    // With field errors the specific words sit next to each field, so the banner stays generic.
+    setFormError(errorCopy(code, fieldErrors ? {} : { message }));
     return null;
   };
 

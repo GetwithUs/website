@@ -70,7 +70,7 @@ async function listUploads(): Promise<ListBlobResultBlob[]> {
  * deletion is switched on. A blob is a candidate only under blog/ or clients/,
  * only with an upload's UUID file name, and only when older than 7 days; it is
  * kept whenever its UUID appears in a file name anywhere in the database, and
- * nothing is deleted if that check fails.
+ * nothing is deleted if that check fails or finds no reference at all.
  */
 export async function sweepOrphanBlobs(
   now: Date,
@@ -96,6 +96,18 @@ export async function sweepOrphanBlobs(
 
   const referenced = await findReferencedUploadIds();
   if (!referenced.ok) return referenced;
+  // Old uploads exist but nothing at all mentions one: more likely an empty or swapped
+  // database (a restore, a branch) than a site with no images in use. Treat it as a
+  // failed check, so nothing is deleted.
+  if (referenced.data.size === 0) {
+    return err(
+      internal(
+        new Error(
+          `${candidates.length} old uploads and no reference to any upload in the database`,
+        ),
+      ),
+    );
+  }
   const orphans = candidates.filter((blob) => {
     const id = uploadId(blob.pathname);
     return id !== null && !referenced.data.has(id);

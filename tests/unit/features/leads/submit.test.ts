@@ -125,8 +125,14 @@ describe("submitLead", () => {
     expect(!result.ok && result.error.details?.fieldErrors).toEqual({
       email: [expect.stringContaining("could not deliver email to this address")],
     });
-    // Not a failed code email: no event, so no 30-day retention and no alert.
-    expect(repository.recordLeadEvent).not.toHaveBeenCalled();
+    // Not a failed code email, so no 30-day retention and no alert, but a trace on the lead.
+    expect(repository.recordLeadEvent).toHaveBeenCalledTimes(1);
+    expect(repository.recordLeadEvent).toHaveBeenCalledWith(
+      LEAD_ID,
+      "verification_address_refused",
+      "system",
+      { error: "550 5.1.1 no such user" },
+    );
   });
 
   it("sends the code with an idempotency key for this lead and code", async () => {

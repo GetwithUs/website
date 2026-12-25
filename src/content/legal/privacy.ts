@@ -200,7 +200,7 @@ export const privacyPolicy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "A form submission whose email address has not been confirmed is deleted automatically after 7 days, or after 30 days if our email with the confirmation code could not be sent, so that we can still reply to you. If our team has already acted on it by then (for example, replied to you), it is kept like any other enquiry, as described below. Verification codes are deleted a day after they are used or expire.",
+          text: "A form submission whose email address has not been confirmed is deleted automatically after 7 days, or after 30 days if our email with the confirmation code could not be sent, so that we can still reply to you. If our team changes its status before then (for example, after replying to you), it is kept like any other enquiry, as described below. Verification codes are deleted a day after they are used or expire.",
         },
         {
           type: "p",

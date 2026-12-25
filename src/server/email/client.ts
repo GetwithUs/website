@@ -22,19 +22,24 @@ export type OutgoingEmail = {
 /**
  * Whether a send failed because the recipient's address was refused outright,
  * not because of the provider, the transport, or our own settings. Deliberately
- * narrow, since a refused address is not reported to the team: SMTP must refuse
- * the RCPT TO with a permanent 5xx whose enhanced status is 5.1.x (bad mailbox or
- * domain; a policy refusal such as "relaying denied" is 5.7.x and stays a
- * failure), and Resend must answer 422 validation_error about the `to` field.
+ * narrow, since a refused address is not reported to the team:
+ * - SMTP must refuse the RCPT TO with a permanent 5xx and a destination status:
+ *   5.1.1 (no such mailbox), 5.1.2 (no such domain), 5.1.3 (bad address syntax),
+ *   5.1.6 (mailbox moved) or 5.1.10 (domain accepts no mail). Sender statuses
+ *   (5.1.0, 5.1.7, 5.1.8) and any reply that mentions the sender stay failures:
+ *   Postfix delays a refused From address until RCPT TO, and that is our setting
+ *   to fix, not the visitor's. Policy refusals ("relaying denied", 5.7.x) too.
+ * - Resend must answer 422 validation_error about the `to` field.
  */
 export function isRecipientRejection(cause: unknown): boolean {
   if (typeof cause !== "object" || cause === null) return false;
   const error = cause as Record<string, unknown>;
   if (error.code === "EENVELOPE") {
+    const response = typeof error.response === "string" ? error.response : "";
     return (
       error.command === "RCPT TO" &&
-      typeof error.response === "string" &&
-      /^5\d\d[ -]5\.1\.\d+/.test(error.response)
+      /^5\d\d[ -]5\.1\.(1|2|3|6|10)\b/.test(response) &&
+      !/sender/i.test(response)
     );
   }
   return (

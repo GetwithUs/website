@@ -148,16 +148,17 @@ export async function submitLead(
   };
 
   const sent = await sendCodeEmail(lead.email, code, { leadId: lead.id, verificationId });
-  if (!sent.ok && isAddressRefusal(sent.error)) {
-    // No such mailbox or domain: the visitor fixes the address and sends again. The
-    // unconfirmed lead is cleaned up after 7 days like any other.
-    logger.warn("Verification code address refused", {
-      requestId: context.requestId,
-      leadId: lead.id,
-    });
-    return err(addressRefused());
-  }
   if (!sent.ok) {
+    await recordCodeEmailFailure(lead.id, sent.error);
+    if (isAddressRefusal(sent.error)) {
+      // No such mailbox or domain: the visitor fixes the address and sends again. The
+      // unconfirmed lead is cleaned up after 7 days like any other.
+      logger.warn("Verification code address refused", {
+        requestId: context.requestId,
+        leadId: lead.id,
+      });
+      return err(addressRefused());
+    }
     // The enquiry is stored, so it is not lost: the visitor can ask for a new code (or
     // enter this one if it arrives late) and the route alerts the team.
     logger.error("Verification code email failed", {
@@ -165,7 +166,6 @@ export async function submitLead(
       leadId: lead.id,
       error: sent.error,
     });
-    await recordCodeEmailFailure(lead.id, sent.error);
     return ok({ ...accepted, codeSent: false });
   }
   await recordLeadEvent(lead.id, "verification_sent", "system");

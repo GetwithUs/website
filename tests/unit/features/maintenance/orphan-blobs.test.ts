@@ -30,6 +30,9 @@ function upload(pathname: string, uploadedAt: Date) {
   };
 }
 
+/** An upload the database mentions that is not in the store (for example under another folder). */
+const ELSEWHERE = "99999999-0000-4000-8000-000000000999";
+
 const inUse = upload("blog/aaaaaaaa-0000-4000-8000-000000000001.jpg", daysAgo(30));
 const abandoned = upload("blog/bbbbbbbb-0000-4000-8000-000000000002.png", daysAgo(30));
 const recent = upload("clients/cccccccc-0000-4000-8000-000000000003.webp", daysAgo(2));
@@ -89,7 +92,7 @@ describe("sweepOrphanBlobs", () => {
   });
 
   it("leaves uploads younger than 7 days alone, even unreferenced", async () => {
-    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set() });
+    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set([ELSEWHERE]) });
     const result = await sweepOrphanBlobs(now, true);
     const deleted = blob.del.mock.calls.flatMap(([urls]) => urls as string[]);
     expect(deleted).not.toContain(recent.url);
@@ -101,7 +104,7 @@ describe("sweepOrphanBlobs", () => {
       blobs: [upload("team/eeeeeeee-0000-4000-8000-000000000005.jpg", daysAgo(90))],
       hasMore: false,
     }));
-    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set() });
+    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set([ELSEWHERE]) });
     const result = await sweepOrphanBlobs(now, true);
     expect(result.ok && result.data).toMatchObject({ candidates: 0, deleted: 0 });
     expect(blob.list.mock.calls.map(([options]) => options.prefix)).toEqual(["blog/", "clients/"]);
@@ -110,10 +113,19 @@ describe("sweepOrphanBlobs", () => {
 
   it("never sweeps a file that the upload routes did not name", async () => {
     storeWith(upload("clients/logo-final.png", daysAgo(90)), abandoned);
-    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set() });
+    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set([ELSEWHERE]) });
     const result = await sweepOrphanBlobs(now, true);
     expect(result.ok && result.data).toMatchObject({ candidates: 1, deleted: 1 });
     expect(blob.del).toHaveBeenCalledWith([abandoned.url]);
+  });
+
+  it("deletes nothing when the database mentions no upload at all", async () => {
+    // A migrated but empty database (a restore or a branch swap) would make every image look unused.
+    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set() });
+    const result = await sweepOrphanBlobs(now, true);
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error.code).toBe("INTERNAL");
+    expect(blob.del).not.toHaveBeenCalled();
   });
 
   it("deletes nothing when the database check fails", async () => {
@@ -132,7 +144,7 @@ describe("sweepOrphanBlobs", () => {
         ),
       ),
     );
-    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set() });
+    findReferencedUploadIds.mockResolvedValue({ ok: true, data: new Set([ELSEWHERE]) });
     const result = await sweepOrphanBlobs(now, true);
     expect(result.ok && result.data).toMatchObject({ candidates: 60, deleted: 50 });
     expect(blob.del.mock.calls[0][0]).toHaveLength(50);
