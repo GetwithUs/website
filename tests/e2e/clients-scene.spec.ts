@@ -142,5 +142,47 @@ test("when the cards are taller than the ring, the ring comes in at their height
     cardsHeight,
   );
   expect(await canvas.evaluate((element) => element.getBoundingClientRect().height)).toBe(380);
-  await page.waitForTimeout(1500);
+  // A height-only resize (a toolbar shown or hidden) leaves the box alone; a new width lets it
+  // fit the ring again.
+  const boxHeight = () => sceneBox(page).evaluate((box) => (box as HTMLElement).offsetHeight);
+  await page.setViewportSize({ width: 800, height: 700 });
+  await page.waitForTimeout(500);
+  expect(await boxHeight()).toBe(cardsHeight);
+  await page.setViewportSize({ width: 820, height: 700 });
+  await expect.poll(boxHeight).toBe(380);
+  await page.waitForTimeout(1000);
+});
+
+test("when the window narrows, the live ring narrows with its box instead of being clipped", async ({
+  page,
+}) => {
+  await createClients(page.request);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/clients");
+  await expect(sceneBox(page)).toContainText("Riverside Bakery");
+  await keepInteracting(page);
+  const canvas = sceneBox(page).locator("canvas");
+  await expect(canvas).toHaveCount(1, { timeout: 20_000 });
+  await page.setViewportSize({ width: 900, height: 800 });
+  const widths = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('div[aria-hidden="true"][style*="pan-y"]')!;
+      const ring = box.querySelector("canvas")!;
+      return [box.clientWidth, Math.round(ring.getBoundingClientRect().width)];
+    });
+  // How much wider the canvas is than its box (0 once it follows the box).
+  await expect
+    .poll(
+      async () => {
+        const [box, ring] = await widths();
+        return ring - box;
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(0);
+  const [boxWidth] = await widths();
+  expect(boxWidth).toBeLessThan(900);
+  // Still its own height, centred in the box.
+  expect(await canvas.evaluate((element) => element.getBoundingClientRect().height)).toBe(520);
+  await page.waitForTimeout(1000);
 });

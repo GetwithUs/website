@@ -25,7 +25,7 @@ describe("ClientsScene3D", () => {
       client(name, `c${index}`),
     );
     const html = render(<ClientsScene3D clients={clients} size="large" />);
-    expect(html).toContain("h-[520px]");
+    expect(html).toContain("min-h-[520px]");
     expect(html).toContain('<ul class="sr-only" aria-label="Client list">');
   });
 });

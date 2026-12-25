@@ -161,20 +161,26 @@ export default function ClientsScene3D({
 
   const shouldRender = canRender3D === true && clients.length > 0;
 
-  // The cards' height only matters for the switch; after a resize the box fits the ring again.
+  // The cards' height only matters for the switch. Once the window is resized to another width
+  // (which reflows the cards anyway) the box fits the ring again; a height-only resize, such as
+  // a toolbar shown or hidden, leaves it alone so nothing below jumps.
   useEffect(() => {
     if (!shouldRender || !cardsBoxHeight) return;
-    const forget = () => setCardsBoxHeight(0);
-    window.addEventListener("resize", forget, { once: true });
+    const width = window.innerWidth;
+    const forget = () => {
+      if (window.innerWidth !== width) setCardsBoxHeight(0);
+    };
+    window.addEventListener("resize", forget);
     return () => window.removeEventListener("resize", forget);
   }, [shouldRender, cardsBoxHeight]);
 
   const height = size === "large" ? "h-[520px]" : "h-[380px]";
   // Until the ring is live the cards set the height: at least the ring's height on desktops,
   // and their own on phones and tablets, which never get the ring (STILL_ONLY_QUERY in
-  // useSceneIntent, here in CSS). The ring then sits at its own size, centred in a box that
-  // keeps the cards' height when they were taller, so the page below never moves when it
-  // comes in and the ring is never stretched (its canvas fills its own box).
+  // useSceneIntent, here in CSS). The ring then sits at its own height and the box's width,
+  // centred in a box that keeps the cards' height when they were taller, so the page below
+  // never moves when it comes in and the ring is never stretched (its canvas fills its own
+  // box; min-w-0 lets that box, a grid item, shrink with the window instead of clipping).
   const cardsHeight = `grid place-items-center ${size === "large" ? "min-h-[520px]" : "min-h-[380px]"} max-md:min-h-0 pointer-coarse:min-h-0`;
   const active = onScreen && !reduce;
 
@@ -203,7 +209,7 @@ export default function ClientsScene3D({
         }}
       >
         {shouldRender ? (
-          <div className={`${height} w-full`}>
+          <div className={`${height} w-full min-w-0`}>
             <SceneErrorBoundary>
               <ClientsRing
                 clients={clients}
