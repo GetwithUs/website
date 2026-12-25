@@ -1,7 +1,7 @@
 import { and, count, desc, eq, ilike, not, or, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/server/db/client";
-import { slugify } from "@/features/blog/slug";
+import { slugify, slugWithSuffix } from "@/features/blog/slug";
 import {
   blogPosts,
   type BlogPost,
@@ -234,15 +234,16 @@ export async function isSlugTaken(slug: string, excludeId?: string): Promise<boo
 }
 
 /**
- * A free slug from a base, suffixed -2, -3... when taken. Only for slugs the server generates (a
- * create without one); a slug the admin chose is checked with isSlugTaken and never renamed.
+ * A free slug from a base, suffixed -2, -3... when taken (the root is shortened so the result
+ * stays within the 80-character limit). Only for slugs the server generates (a create without
+ * one); a slug the admin chose is checked with isSlugTaken and never renamed.
  */
 export async function uniqueSlug(base: string): Promise<string> {
   const root = slugify(base) || "post";
   let candidate = root;
   let suffix = 2;
   while (await isSlugTaken(candidate)) {
-    candidate = `${root}-${suffix++}`;
+    candidate = slugWithSuffix(root, suffix++);
   }
   return candidate;
 }
