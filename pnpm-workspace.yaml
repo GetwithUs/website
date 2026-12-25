@@ -11,6 +11,12 @@ overrides:
   # ranges are raised; drop these once the parent packages ship the fixed versions themselves.
   "cross-spawn@<7.1.0": "^7.1.0"
   "dompurify@<3.5.0": "^3.5.0"
+  # domutils comes in through html-to-text (via @react-email/render), whose htmlparser2 8 and 10
+  # still ask for domutils 3. 4.1 is ESM only, which Node 24 can require(); email rendering is
+  # covered by tests/unit/server/email-render.test.tsx. Drop this once removing it still leaves
+  # `pnpm audit --prod --audit-level high` passing (needs html-to-text on htmlparser2 11 or later,
+  # which asks for domutils 4, and @react-email/components off @react-email/render 2.0.6).
+  "domutils@<4.1.0": "^4.1.0"
 minimumReleaseAgeExclude:
   - knip@6.44.1
   - lucide-react@1.66.0
