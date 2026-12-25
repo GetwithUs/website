@@ -842,7 +842,7 @@ export default function ClientForm({
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="cf-order" className="text-sm font-medium text-ink">
-              Display order
+              Place
             </label>
             <input
               id="cf-order"

@@ -37,7 +37,7 @@ Every response is JSON in one envelope:
 | `UNAUTHORIZED`         | 401  | Missing or wrong API key, cron secret, or admin session                                           |                             |
 | `FORBIDDEN`            | 403  | `Origin` missing or not the site                                                                  |                             |
 | `NOT_FOUND`            | 404  | The lead does not exist or has been cleaned up ("That request has expired. Send the form again.") |                             |
-| `CONFLICT`             | 409  | A new code for a confirmed email, a code for a lead the team already handled, or a reused key     |                             |
+| `CONFLICT`             | 409  | A new code for a confirmed email, a lead the team already handled, a reused key, or a taken slug  | `fieldErrors.slug`          |
 | `RATE_LIMITED`         | 429  | Too many requests in the window, or a resend inside the 60 second cooldown                        | `retryAfterSeconds`         |
 | `VERIFICATION_INVALID` | 400  | Wrong code                                                                                        | `remainingAttempts`         |
 | `VERIFICATION_EXPIRED` | 410  | The code is older than 10 minutes, or there is no active code                                     |                             |
@@ -238,8 +238,8 @@ The admin's blog and clients editors. Every route in this section needs the admi
 
 - `POST /api/v1/blog` creates a post (`title` required); `PATCH /api/v1/blog/:id` changes any fields; `DELETE` removes it and its cover image. Publishing stamps `publishedAt` once.
 - `POST /api/v1/clients` creates a client (`name` required); `PUT /api/v1/clients/:id` changes any fields; `DELETE` removes it and its images.
-- `PUT /api/v1/clients/:id/milestones` replaces the client's whole timeline (up to 20 rows, each with a non-empty `title`) in one transaction. A rejected list changes nothing and answers `400 VALIDATION_ERROR` with `fieldErrors` keyed by row index (`"0"`, `"1"`...).
-- `POST /api/v1/clients/reorder` with `{ "id": "...", "swapWith": "..." }` swaps two clients (the admin table's move up and move down pass the row next to it). Every client is then numbered 0, 1, 2... in display order. The public site and the admin list share one order: `displayOrder`, then oldest first.
+- `PUT /api/v1/clients/:id/milestones` replaces the client's whole timeline (up to 20 rows, each with a non-empty `title`) in one transaction. A rejected list changes nothing and answers `400 VALIDATION_ERROR` with `fieldErrors` keyed by row index (`"0"`, `"1"`...). A client deleted while its timeline is being saved answers `404 NOT_FOUND`.
+- `POST /api/v1/clients/reorder` with `{ "id": "...", "swapWith": "..." }` swaps two clients (the admin table's move up and move down pass the row next to it, or, for the first and last rows of a page, the client just beyond the page). Every client is then numbered 0, 1, 2... in display order. The public site and the admin list share one order: `displayOrder`, then oldest first.
 
 Slugs: a slug the admin sends is kept exactly. If another post (or client) already has it, the answer is `409 CONFLICT` with the message in `details.fieldErrors.slug`, on create and on update, and nothing is written; the editors show it under the slug field. Only a create without a slug gets a generated one, made from the title (or name) with `-2`, `-3`... added when needed; if parallel creates race for the same generated slug, the loser takes the next suffix.
 

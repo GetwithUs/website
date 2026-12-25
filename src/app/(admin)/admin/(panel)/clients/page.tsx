@@ -1,6 +1,7 @@
 import { Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import AdminClientsTable from "@/components/admin/clients/AdminClientsTable";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
@@ -35,6 +36,18 @@ export default async function AdminClientsPage({
     logger.error("Admin clients list failed", { requestId: reference, error });
   }
 
+  // A page past the end (the only client on the last page was just deleted) goes to the last
+  // page instead of saying "No clients yet" while there are clients. Outside the try: redirect
+  // works by throwing.
+  if (result && result.clients.length === 0 && result.total > 0 && page > result.pageCount) {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (status) params.set("status", status);
+    if (result.pageCount > 1) params.set("page", String(result.pageCount));
+    const query = params.toString();
+    redirect(query ? `/admin/clients?${query}` : "/admin/clients");
+  }
+
   return (
     <div className="grid gap-8">
       <div className="flex items-center justify-between gap-4">
@@ -51,6 +64,8 @@ export default async function AdminClientsPage({
       ) : result.clients.length ? (
         <AdminClientsTable
           clients={result.clients}
+          before={result.before}
+          after={result.after}
           total={result.total}
           page={page}
           pageCount={result.pageCount}

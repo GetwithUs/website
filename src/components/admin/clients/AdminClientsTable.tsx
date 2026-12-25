@@ -17,8 +17,13 @@ const moveButtonId = (clientId: string, direction: Direction) => `move-${clientI
 /** A client with its place in the whole list (0 first), which is what a typed order means. */
 type AdminClient = ClientView & { position: number };
 
+/** The client just beyond this page in the same view, so the edge rows can move across it. */
+type Neighbour = { id: string; name: string; position: number };
+
 type AdminClientsTableProps = {
   clients: AdminClient[];
+  before?: Neighbour | null;
+  after?: Neighbour | null;
   total: number;
   page: number;
   pageCount: number;
@@ -28,6 +33,8 @@ type AdminClientsTableProps = {
 
 export default function AdminClientsTable({
   clients,
+  before = null,
+  after = null,
   total,
   page,
   pageCount,
@@ -53,14 +60,13 @@ export default function AdminClientsTable({
     const target = focusAfterMove.current;
     if (!target || refreshing) return;
     focusAfterMove.current = null;
-    // Only put focus back if the move lost it or it is still on this row's buttons: an admin who
-    // has gone on to the search box (or anywhere else) keeps their focus and their typing.
+    // Only put focus back if the move lost it (the button was moved or disabled, and focus fell to
+    // the page) or it sits on a button that is now disabled. An admin who has gone on, to the
+    // search box or with Tab to the row's other button, keeps their focus and their typing.
     const current = document.activeElement;
     const lost = !current || current === document.body;
-    const onRow =
-      current?.id === moveButtonId(target.id, "up") ||
-      current?.id === moveButtonId(target.id, "down");
-    if (!lost && !onRow) return;
+    const stuck = current instanceof HTMLButtonElement && current.disabled;
+    if (!lost && !stuck) return;
     const same = document.getElementById(moveButtonId(target.id, target.direction));
     const other = document.getElementById(
       moveButtonId(target.id, target.direction === "up" ? "down" : "up"),
@@ -117,7 +123,7 @@ export default function AdminClientsTable({
   /** Swaps the client with the row shown above or below it; the public site uses the same order. */
   async function handleReorder(
     client: AdminClient,
-    neighbour: AdminClient | undefined,
+    neighbour: Neighbour | null | undefined,
     direction: Direction,
   ) {
     if (!neighbour || busy) return;
@@ -133,7 +139,11 @@ export default function AdminClientsTable({
     }
     focusAfterMove.current = { id: client.id, direction };
     // The swap gives the client its neighbour's place.
-    setAnnouncement(`${client.name} moved to place ${neighbour.position + 1}.`);
+    // Cleared first, then set on the next frame: the same message twice in a row (the same move
+    // again later) would otherwise change nothing on the page, and nothing would be read out.
+    const message = `${client.name} moved to place ${neighbour.position + 1}.`;
+    setAnnouncement("");
+    requestAnimationFrame(() => setAnnouncement(message));
     startRefresh(() => router.refresh());
   }
 
@@ -221,8 +231,8 @@ export default function AdminClientsTable({
                       <button
                         type="button"
                         id={moveButtonId(client.id, "up")}
-                        onClick={() => handleReorder(client, clients[i - 1], "up")}
-                        disabled={i === 0}
+                        onClick={() => handleReorder(client, clients[i - 1] ?? before, "up")}
+                        disabled={!(clients[i - 1] ?? before)}
                         aria-disabled={busy || undefined}
                         className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30 aria-disabled:cursor-wait aria-disabled:opacity-60"
                         aria-label={`Move ${client.name} up`}
@@ -232,8 +242,8 @@ export default function AdminClientsTable({
                       <button
                         type="button"
                         id={moveButtonId(client.id, "down")}
-                        onClick={() => handleReorder(client, clients[i + 1], "down")}
-                        disabled={i === clients.length - 1}
+                        onClick={() => handleReorder(client, clients[i + 1] ?? after, "down")}
+                        disabled={!(clients[i + 1] ?? after)}
                         aria-disabled={busy || undefined}
                         className="rounded px-1 text-xs text-muted hover:text-ink disabled:opacity-30 aria-disabled:cursor-wait aria-disabled:opacity-60"
                         aria-label={`Move ${client.name} down`}

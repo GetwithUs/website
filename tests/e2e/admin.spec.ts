@@ -301,6 +301,41 @@ test.describe("admin", () => {
       await expect(search).toHaveValue(`${tag}abcd`);
     });
 
+    test("Tab to the row's other button while a move saves keeps focus there", async ({
+      page,
+      context,
+    }) => {
+      const stamp = Date.now();
+      const tag = `E2E Tab ${stamp}`;
+      for (const letter of ["A", "B", "C", "D"]) {
+        created.clients.push(
+          await insertClient(`${tag} ${letter}`, `e2e-tab-${stamp}-${letter.toLowerCase()}`),
+        );
+      }
+      await signIn(context);
+      // The refresh after a move is slowed, so the Tab always lands while the move is saving.
+      await page.route("**/admin/clients**", async (route) => {
+        if (route.request().headers()["rsc"]) await new Promise((r) => setTimeout(r, 400));
+        await route.continue();
+      });
+      await page.goto(`/admin/clients?q=${encodeURIComponent(tag)}`);
+      const names = page.locator("tbody tr td:nth-child(2)");
+      await expect(names).toHaveText([`${tag} A`, `${tag} B`, `${tag} C`, `${tag} D`]);
+
+      // C goes from third to second, so both its buttons stay enabled: focus must stay on the
+      // "Move C down" the admin tabbed to, or a second Enter would move C up again.
+      const cUp = page.getByRole("button", { name: `Move ${tag} C up`, exact: true });
+      const cDown = page.getByRole("button", { name: `Move ${tag} C down`, exact: true });
+      await cUp.focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      await expect(cDown).toBeFocused();
+      await expect(names).toHaveText([`${tag} A`, `${tag} C`, `${tag} B`, `${tag} D`]);
+      await expect(cDown).not.toHaveAttribute("aria-disabled");
+      await page.waitForTimeout(300);
+      await expect(cDown).toBeFocused();
+    });
+
     test("two admins moving clients at the same moment both get their move", async ({
       context,
     }) => {
@@ -350,8 +385,8 @@ test.describe("admin", () => {
       await signIn(context);
 
       await page.goto("/admin/clients/new");
-      await expect(page.getByLabel("Display order", { exact: true })).toHaveValue("");
-      await expect(page.getByLabel("Display order", { exact: true })).toHaveAttribute(
+      await expect(page.getByLabel("Place", { exact: true })).toHaveValue("");
+      await expect(page.getByLabel("Place", { exact: true })).toHaveAttribute(
         "placeholder",
         "Last",
       );
@@ -434,7 +469,7 @@ test.describe("admin", () => {
       await expect(page.locator("tbody tr td:nth-child(1) span")).toHaveText(["1", "2", "3", "4"]);
 
       await page.goto(`/admin/clients/${ids[3]}/edit`);
-      const order = page.getByLabel("Display order", { exact: true });
+      const order = page.getByLabel("Place", { exact: true });
       await expect(order).toHaveValue("");
       await expect(order).toHaveAttribute("placeholder", "Currently 4");
       // The admin wants D where C (shown as 3) is.
@@ -443,13 +478,45 @@ test.describe("admin", () => {
       await expect(page.getByText("Client updated")).toBeVisible();
       expect(await clientOrder(tag)).toEqual([`${tag} A`, `${tag} B`, `${tag} D`, `${tag} C`]);
 
-      // A delete numbers the rest again, so no gap is left where A was.
-      const deleted = await context.request.delete(`/api/v1/clients/${ids[0]}`, {
+      // A delete numbers the rest again, so no gap is left where B was (a middle client: after the
+      // save above the numbers are 0 to 3, so deleting the first would leave no gap either way).
+      const deleted = await context.request.delete(`/api/v1/clients/${ids[1]}`, {
         headers: { origin: baseUrl },
       });
       expect(deleted.status()).toBe(200);
       const left = await displayOrders(tag);
       expect(left).toEqual([left[0]!, left[0]! + 1, left[0]! + 2]);
+    });
+
+    test("the edge rows move across pages, and an emptied last page shows the one before", async ({
+      page,
+      context,
+    }) => {
+      const stamp = Date.now();
+      const tag = `E2E Pages ${stamp}`;
+      const name = (i: number) => `${tag} ${String(i).padStart(2, "0")}`;
+      for (let i = 0; i < 21; i++) {
+        const id = await insertClient(name(i), `e2e-pages-${stamp}-${i}`);
+        created.clients.push(id);
+        await setDisplayOrder(id, i);
+      }
+      await signIn(context);
+      const names = page.locator("tbody tr td:nth-child(2)");
+
+      // Page 2 holds only the 21st client; its "Move up" swaps it with the last row of page 1.
+      await page.goto(`/admin/clients?q=${encodeURIComponent(tag)}&page=2`);
+      await expect(names).toHaveText([name(20)]);
+      await page.getByRole("button", { name: `Move ${name(20)} up`, exact: true }).click();
+      await expect(names).toHaveText([name(19)]);
+      expect((await clientOrder(tag)).slice(-2)).toEqual([name(20), name(19)]);
+
+      // Deleting the only client on the last page shows the last page that still has clients,
+      // not "No clients yet".
+      page.once("dialog", (dialog) => void dialog.accept());
+      await page.getByRole("button", { name: "Delete" }).click();
+      await expect(page).not.toHaveURL(/page=2/);
+      await expect(names).toHaveCount(20);
+      await expect(page.getByText("No clients yet")).toHaveCount(0);
     });
 
     test("an edit page for a malformed id is a 404, not a server error", async ({

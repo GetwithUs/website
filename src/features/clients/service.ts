@@ -1,4 +1,4 @@
-import { and, asc, count, eq, ilike, not, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, getTableColumns, ilike, not, or, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/server/db/client";
 import {
@@ -216,49 +216,70 @@ export async function getNextClient(slug: string): Promise<Client | null> {
 
 type AdminListOptions = { q?: string; status?: "draft" | "published"; page?: number };
 
-/** Every client id in CLIENT_ORDER: a client's place is its index here (0 first). */
-async function orderedClientIds(): Promise<string[]> {
-  const rows = await db
-    .select({ id: clients.id })
-    .from(clients)
-    .orderBy(...CLIENT_ORDER);
-  return rows.map((row) => row.id);
+/**
+ * Every client with its place in the whole list (0 first) as `position`, computed in the same
+ * statement as the rows it is read with, so the two always agree.
+ */
+function placedClients() {
+  return db.$with("placed").as(
+    db
+      .select({
+        ...getTableColumns(clients),
+        position:
+          sql<number>`(row_number() over (order by ${clients.displayOrder}, ${clients.createdAt}, ${clients.id}) - 1)::int`.as(
+            "position",
+          ),
+      })
+      .from(clients),
+  );
 }
+
+type AdminNeighbour = { id: string; name: string; position: number };
 
 /**
  * The admin list, each client with its place in the whole list (0 first), which is what a typed
  * display order means. The stored display_order only matches it after a renumbering; seeded or
- * older data can be numbered from 1, all 0, or have gaps.
+ * older data can be numbered from 1, all 0, or have gaps. `before` and `after` are the clients
+ * just beyond this page in the same view, so the first and last rows can move across the edge.
  */
 export async function listClientsAdmin(opts: AdminListOptions = {}): Promise<{
   clients: (Client & { position: number })[];
+  before: AdminNeighbour | null;
+  after: AdminNeighbour | null;
   total: number;
   page: number;
   pageCount: number;
 }> {
   const pageSize = 20;
   const page = Math.max(1, opts.page ?? 1);
+  const placed = placedClients();
   const where = and(
-    opts.status ? eq(clients.status, opts.status) : undefined,
+    opts.status ? eq(placed.status, opts.status) : undefined,
     opts.q
-      ? or(ilike(clients.name, `%${opts.q}%`), ilike(clients.industry, `%${opts.q}%`))
+      ? or(ilike(placed.name, `%${opts.q}%`), ilike(placed.industry, `%${opts.q}%`))
       : undefined,
   );
-  const [rows, totals, ids] = await Promise.all([
+  const start = (page - 1) * pageSize;
+  // One row more on each side of the page (none before the first page).
+  const skip = start > 0 ? 1 : 0;
+  const [window, totals] = await Promise.all([
     db
+      .with(placed)
       .select()
-      .from(clients)
+      .from(placed)
       .where(where)
-      .orderBy(...CLIENT_ORDER)
-      .limit(pageSize)
-      .offset((page - 1) * pageSize),
-    db.select({ value: count() }).from(clients).where(where),
-    orderedClientIds(),
+      .orderBy(asc(placed.position))
+      .limit(pageSize + skip + 1)
+      .offset(start - skip),
+    db.with(placed).select({ value: count() }).from(placed).where(where),
   ]);
+  const neighbour = (row: (typeof window)[number] | undefined): AdminNeighbour | null =>
+    row ? { id: row.id, name: row.name, position: row.position } : null;
   const total = Number(totals[0]?.value ?? 0);
-  const position = new Map(ids.map((id, index) => [id, index]));
   return {
-    clients: rows.map((row) => ({ ...row, position: position.get(row.id) ?? 0 })),
+    clients: window.slice(skip, skip + pageSize),
+    before: skip ? neighbour(window[0]) : null,
+    after: neighbour(window[skip + pageSize]),
     total,
     page,
     pageCount: Math.max(1, Math.ceil(total / pageSize)),
@@ -267,8 +288,13 @@ export async function listClientsAdmin(opts: AdminListOptions = {}): Promise<{
 
 /** A client's place in the whole list (0 first), or null when it does not exist. */
 export async function getClientPosition(id: string): Promise<number | null> {
-  const index = (await orderedClientIds()).indexOf(id);
-  return index === -1 ? null : index;
+  const placed = placedClients();
+  const [row] = await db
+    .with(placed)
+    .select({ position: placed.position })
+    .from(placed)
+    .where(eq(placed.id, id));
+  return row?.position ?? null;
 }
 
 export async function getClientById(
