@@ -43,7 +43,7 @@ Open http://localhost:3000. With `EMAIL_TRANSPORT=console` (the default in `.env
 
 To sign in to `/admin`, put your email in `ADMIN_EMAILS`, request a link at `/admin/login`, and open the link printed in the terminal.
 
-Running a production build locally (`pnpm build`, then `pnpm start`) behaves differently: with the console transport, production builds only log that an email was suppressed, so codes and sign-in links never reach production logs. To see them while trying a production build, build and start with `NEXT_PUBLIC_TEST_HOOKS=1`, and set `NEXT_PUBLIC_SITE_URL` to the address you open (the forms' Origin check uses it), for example `NEXT_PUBLIC_TEST_HOOKS=1 NEXT_PUBLIC_SITE_URL=http://localhost:3001 pnpm build`, then `pnpm start -p 3001` with the same two variables. Never deploy a build made with `NEXT_PUBLIC_TEST_HOOKS=1`.
+Running a production build locally (`pnpm build`, then `pnpm start`) behaves differently: with the console transport, production builds only log an error that an email was not sent, so codes and sign-in links never reach production logs. To see them while trying a production build, build and start with `NEXT_PUBLIC_TEST_HOOKS=1`, and set `NEXT_PUBLIC_SITE_URL` to the address you open (the forms' Origin check uses it), for example `NEXT_PUBLIC_TEST_HOOKS=1 NEXT_PUBLIC_SITE_URL=http://localhost:3001 pnpm build`, then `pnpm start -p 3001` with the same two variables. Never deploy a build made with `NEXT_PUBLIC_TEST_HOOKS=1`.
 
 ## Scripts
 
@@ -70,7 +70,7 @@ Running a production build locally (`pnpm build`, then `pnpm start`) behaves dif
 
 ## Environment
 
-Every variable is validated at build and at startup by `src/config/env.ts`; the app refuses to start with a clear message when one is missing or malformed. Nothing else reads `process.env`. `.env.example` documents each one.
+Every variable is validated at build and at startup by `src/config/env.ts`; the app refuses to start with a clear message when one is missing or malformed. A Vercel production build (`VERCEL_ENV=production`) also refuses settings that would fail silently: `EMAIL_TRANSPORT=console`, or only one of the two Turnstile keys. Nothing else reads `process.env`. `.env.example` documents each one.
 
 | Variable                                                                                            | Required              | Purpose                                                                               |
 | --------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------- |
@@ -79,15 +79,16 @@ Every variable is validated at build and at startup by `src/config/env.ts`; the 
 | `ADMIN_EMAILS`                                                                                      | yes                   | Comma-separated allowlist for `/admin`                                                |
 | `VERIFICATION_PEPPER`                                                                               | yes                   | Secret for code hashes and form tokens, 32 characters or more                         |
 | `CRON_SECRET`                                                                                       | yes                   | Bearer token for `/api/v1/cron/cleanup`, 16 characters or more                        |
-| `EMAIL_TRANSPORT`                                                                                   | no (`resend`)         | `resend` sends; `console` prints to the server log                                    |
+| `EMAIL_TRANSPORT`                                                                                   | no (`resend`)         | `resend` or `smtp` sends; `console` only logs (refused in Vercel production)          |
 | `RESEND_API_KEY`                                                                                    | with `resend`         | Resend API key                                                                        |
 | `EMAIL_FROM`                                                                                        | yes                   | Sender, on a domain verified in Resend                                                |
 | `EMAIL_REPLY_TO`                                                                                    | no                    | Reply-to for client emails                                                            |
 | `TEAM_NOTIFY_EMAILS`                                                                                | yes                   | Comma-separated addresses that get new-lead emails                                    |
 | `LEADS_API_KEY`                                                                                     | no                    | Enables `/api/v1/integrations/leads`, 32 characters or more                           |
 | `SLACK_WEBHOOK_URL`                                                                                 | no                    | Turns on Slack notifications                                                          |
+| `ERROR_ALERT_WEBHOOK_URL`                                                                           | no                    | Slack or Discord webhook for server error alerts (docs/architecture.md)               |
 | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_NOTIFY_TO`, `WHATSAPP_TEMPLATE_NAME` | no, all four together | Turn on WhatsApp notifications ([docs/notifications.md](docs/notifications.md))       |
-| `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                                            | no, both together     | Turn on Cloudflare Turnstile on the forms                                             |
+| `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                                            | no, both together     | Turn on Cloudflare Turnstile on the forms; one alone fails a production build         |
 | `NEXT_PUBLIC_SITE_URL`                                                                              | yes                   | Public URL, no trailing slash. Metadata, sitemap, emails, and the Origin check use it |
 | `NEXT_PUBLIC_SITE_NAME`                                                                             | no (`GetwithUs`)      | Brand name in titles and emails                                                       |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_REGION`                                             | no (`us`)             | Turn on PostHog analytics and the cookie banner (see docs/launch-checklist.md)        |
@@ -101,11 +102,24 @@ Every variable is validated at build and at startup by `src/config/env.ts`; the 
 - Unit: `pnpm test`. Covers verification codes, schemas, rate limiting, notification dispatch, the HTTP envelope, the scene's progress mapping, content rules, and UI smoke renders.
 - End to end: `pnpm test:e2e`. Needs a Postgres it may wipe. By default it uses `postgres://getwithus:getwithus@localhost:5432/getwithus_test`, a second database on the Docker Postgres from `docker-compose.yml`; set `E2E_DATABASE_URL` to use another server (the database is created if missing, migrated, and emptied on every run). Set `E2E_SKIP_BUILD=1` to reuse a build made by a previous run. Covers home and navigation, both forms through to the code step, the honeypot, admin redirect and status change, axe on five pages, and visual snapshots of the hero.
 - CI (`.github/workflows/ci.yml`), on every push to `main` and every pull request: audit, `pnpm check` and `pnpm build`, and at the same time the end-to-end suite, split across four machines that each have their own Postgres service container (reports in the `playwright-1` to `playwright-4` artifacts). A pull request that only changes docs (Markdown, or `docs/`) skips the end-to-end suite; pushes to `main` always run it. The `e2e` check reports the result for all four.
-- Dependabot (`.github/dependabot.yml`) opens update pull requests weekly for npm packages and monthly for GitHub Actions. Do not accept `three` above 0.182 until `@react-three/fiber` stops using `THREE.Clock` ([decisions/0001-versions.md](docs/decisions/0001-versions.md)).
+- Dependabot (`.github/dependabot.yml`) opens update pull requests weekly for npm packages and monthly for GitHub Actions. It ignores `three` and `@types/three` 0.183 and above until `@react-three/fiber` stops using `THREE.Clock` ([decisions/0001-versions.md](docs/decisions/0001-versions.md)).
 
 ## Deployment
 
-Vercel for the app, Neon for Postgres, Resend for email. In short: create the Neon branches, verify the sending domain in Resend, set every variable in Vercel, deploy, run `pnpm db:migrate` against production from a secure shell, attach the domain, and confirm the daily cron. The full list with checkboxes is [docs/launch-checklist.md](docs/launch-checklist.md).
+Vercel for the app, Neon for Postgres, Resend for email. In short: create the Neon branches, verify the sending domain in Resend, set every variable in Vercel, deploy, run the migration workflow (below), attach the domain, and confirm the daily cron. The full list with checkboxes is [docs/launch-checklist.md](docs/launch-checklist.md).
+
+### Database migrations
+
+Every merge to `main` deploys, but nothing applies migrations on its own. Production migrations run from GitHub Actions, so production credentials never sit on a laptop: **Migrate production database** (`.github/workflows/db-migrate.yml`) runs `pnpm db:migrate` against the `DATABASE_URL` secret of the `production` environment.
+
+- When: after merging a pull request that adds a file to `src/server/db/migrations`. Write migrations so the code already live keeps working with the new schema (add columns and tables first, remove old ones in a later change), because Vercel may deploy before or after the migration runs.
+- How: Actions, Migrate production database, Run workflow, branch `main` (runs from any other branch are skipped). A required reviewer approves the run, and the log ends with "migrations applied successfully". drizzle-kit hides the reason when it fails. Nothing at all between "applying migrations" and "exit code 1" means it could not connect: check the `DATABASE_URL` secret. Drizzle NOTICE lines followed by "exit code 1" mean a migration statement failed and was rolled back: to see the error, run that migration's SQL on a Neon branch of production.
+- Owner setup, once: in Settings, Environments, create `production` (or open it, if a run has already created it: GitHub creates a missing environment, with no rules, the first time a workflow names it); add **Required reviewers**; limit **Deployment branches and tags** to `main`; add the environment secret `DATABASE_URL` with the production branch's direct (unpooled) Neon connection string for the owner role. Paste it as Neon shows it: `drizzle.config.ts` drops the `channel_binding=require` at its end, which the migration tool's driver would otherwise send to the server as a setting it refuses. Keep production database credentials only there and in Vercel.
+
+### Backups and error alerts
+
+- **Database backup** (`.github/workflows/db-backup.yml`) dumps the database every night, encrypts the dump with age, and keeps it as a 30-day artifact. It needs a `BACKUP_DATABASE_URL` secret (a read-only role) in a `backup` environment limited to `main`, and a `BACKUP_AGE_RECIPIENT` variable (the public key); until then it skips with a notice. Setup, restore, and the Vercel Blob images: [docs/restore.md](docs/restore.md).
+- Server errors are logged as one JSON line each, and posted to `ERROR_ALERT_WEBHOOK_URL` when it is set: [docs/architecture.md](docs/architecture.md#error-tracking).
 
 ## Documentation
 
@@ -115,6 +129,7 @@ Vercel for the app, Neon for Postgres, Resend for email. In short: create the Ne
 - [docs/notifications.md](docs/notifications.md): channels, enabling Slack and WhatsApp, the WhatsApp template
 - [docs/design.md](docs/design.md): tokens, type, components, motion, and the hard rules as a checklist
 - [docs/launch-checklist.md](docs/launch-checklist.md): everything to do before and at launch
+- [docs/restore.md](docs/restore.md): Neon's restore window, the nightly encrypted backup, restoring it into a Neon branch, and copying the Blob images
 - [docs/decisions/](docs/decisions/): one short record per major decision
 - [docs/handoff.md](docs/handoff.md): what the owner must supply, deviations from the specification, measurements, and known limitations
 - [docs/design-lab/README.md](docs/design-lab/README.md): five explored website directions, their evaluation, and the selected design, Modern Engineering, refined (live at `/design` in development); [design-system.md](docs/design-lab/design-system.md) documents the selected system and [design-system-hybrid.md](docs/design-lab/design-system-hybrid.md) the alternative

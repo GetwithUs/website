@@ -21,6 +21,43 @@ const emailList = z
  */
 export const originUrl = z.url({ protocol: /^https?$/ }).transform((url) => new URL(url).origin);
 
+type ProductionSettings = {
+  VERCEL_ENV?: string;
+  EMAIL_TRANSPORT?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY?: string;
+};
+
+/**
+ * Settings that look fine but fail silently on the live site, so a Vercel production
+ * build stops on them instead: the console transport sends no email while the forms
+ * still report success, and Turnstile stays off unless both of its keys are set. Only
+ * VERCEL_ENV=production is checked; CI, the e2e build and previews may use the console
+ * transport.
+ */
+export function productionSettingIssues(
+  value: ProductionSettings,
+): { path: string; message: string }[] {
+  if (value.VERCEL_ENV !== "production") return [];
+  const issues: { path: string; message: string }[] = [];
+  if (value.EMAIL_TRANSPORT === "console") {
+    issues.push({
+      path: "EMAIL_TRANSPORT",
+      message: "EMAIL_TRANSPORT=console sends no email. Use resend or smtp in production.",
+    });
+  }
+  if (Boolean(value.TURNSTILE_SECRET_KEY) !== Boolean(value.NEXT_PUBLIC_TURNSTILE_SITE_KEY)) {
+    const missing = value.TURNSTILE_SECRET_KEY
+      ? "NEXT_PUBLIC_TURNSTILE_SITE_KEY"
+      : "TURNSTILE_SECRET_KEY";
+    issues.push({
+      path: missing,
+      message: `Turnstile stays off unless both keys are set: set ${missing} too, or unset the other key.`,
+    });
+  }
+  return issues;
+}
+
 /**
  * The only place in src/ that reads process.env. Importing this module validates
  * every variable, so a missing or malformed value stops the app at startup with
@@ -38,8 +75,6 @@ export const env = createEnv({
      * error when an upload is attempted without it.
      */
     BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(),
-    /** Optional alternative to Auth.js allowlist sign-in for blog admin deployment notes. */
-    ADMIN_PASSWORD: z.string().min(1).optional(),
     AUTH_SECRET: z.string().min(32),
     ADMIN_EMAILS: emailList,
     VERIFICATION_PEPPER: z.string().min(32),
@@ -61,6 +96,8 @@ export const env = createEnv({
     WHATSAPP_NOTIFY_TO: z.string().optional(),
     WHATSAPP_TEMPLATE_NAME: z.string().optional(),
     TURNSTILE_SECRET_KEY: z.string().optional(),
+    // Slack incoming webhook (or Discord webhook ending in /slack) for server error alerts.
+    ERROR_ALERT_WEBHOOK_URL: z.url({ protocol: /^https?$/ }).optional(),
     // Where /demos is served from (src/config/demos.ts); unset means the demos production app.
     DEMOS_ORIGIN: originUrl.optional(),
     // Set by Vercel. Preview deployments accept form posts from their own URLs, and
@@ -84,7 +121,6 @@ export const env = createEnv({
     NODE_ENV: process.env.NODE_ENV,
     DATABASE_URL: process.env.DATABASE_URL,
     BLOB_READ_WRITE_TOKEN: process.env.BLOB_READ_WRITE_TOKEN,
-    ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
     AUTH_SECRET: process.env.AUTH_SECRET,
     ADMIN_EMAILS: process.env.ADMIN_EMAILS,
     VERIFICATION_PEPPER: process.env.VERIFICATION_PEPPER,
@@ -107,6 +143,7 @@ export const env = createEnv({
     WHATSAPP_NOTIFY_TO: process.env.WHATSAPP_NOTIFY_TO,
     WHATSAPP_TEMPLATE_NAME: process.env.WHATSAPP_TEMPLATE_NAME,
     TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
+    ERROR_ALERT_WEBHOOK_URL: process.env.ERROR_ALERT_WEBHOOK_URL,
     VERCEL_ENV: process.env.VERCEL_ENV,
     VERCEL_URL: process.env.VERCEL_URL,
     VERCEL_BRANCH_URL: process.env.VERCEL_BRANCH_URL,
@@ -143,6 +180,11 @@ export const env = createEnv({
           path: ["SMTP_PASS"],
           message: "SMTP_PASS is required when SMTP_USER is set.",
         });
+      }
+      if (isServer) {
+        for (const issue of productionSettingIssues(value)) {
+          ctx.addIssue({ code: "custom", path: [issue.path], message: issue.message });
+        }
       }
     }),
 });

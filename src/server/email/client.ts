@@ -51,7 +51,9 @@ function smtpClient(): Transporter {
  * Sends one email through Resend, SMTP (Nodemailer), or prints it with the
  * console transport. The console transport shows the full text (including
  * verification codes) only in development and test builds; production builds
- * record only that a message was suppressed.
+ * log an error that the message was not sent. A Vercel production build refuses
+ * the console transport (src/config/env.ts); anywhere else that error line is
+ * the only sign that nothing was sent.
  */
 export async function sendEmail(email: OutgoingEmail): Promise<Result<{ id: string | null }>> {
   const recipients = Array.isArray(email.to) ? email.to : [email.to];
@@ -59,7 +61,7 @@ export async function sendEmail(email: OutgoingEmail): Promise<Result<{ id: stri
   // ── Console transport ──────────────────────────────────────────────────────
   if (env.EMAIL_TRANSPORT === "console") {
     if (env.NODE_ENV === "production" && env.NEXT_PUBLIC_TEST_HOOKS !== "1") {
-      logger.warn("Email suppressed: EMAIL_TRANSPORT is console", {
+      logger.error("Email not sent: EMAIL_TRANSPORT is console", {
         to: recipients.map(maskEmail),
       });
     } else {

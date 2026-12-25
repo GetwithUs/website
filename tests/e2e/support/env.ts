@@ -22,7 +22,7 @@ export const serverCommand = `${skipBuild ? "" : "pnpm build && "}pnpm start -p 
 /**
  * Variables for both the build (NEXT_PUBLIC_* are inlined then) and the server.
  * Every third-party integration is blanked so a run never reaches Slack,
- * WhatsApp, Turnstile, or Resend, whatever .env.local holds.
+ * WhatsApp, Turnstile, Resend, or the error alert webhook, whatever .env.local holds.
  */
 export const serverEnv: Record<string, string> = {
   DATABASE_URL: databaseUrl,
@@ -35,6 +35,7 @@ export const serverEnv: Record<string, string> = {
   TEAM_NOTIFY_EMAILS: "team@example.com",
   LEADS_API_KEY: "e2e-leads-api-key-00000000000000000000000000",
   SLACK_WEBHOOK_URL: "",
+  ERROR_ALERT_WEBHOOK_URL: "",
   WHATSAPP_PHONE_NUMBER_ID: "",
   WHATSAPP_ACCESS_TOKEN: "",
   WHATSAPP_NOTIFY_TO: "",
@@ -44,4 +45,7 @@ export const serverEnv: Record<string, string> = {
   NEXT_PUBLIC_POSTHOG_KEY: "",
   NEXT_PUBLIC_SITE_URL: baseUrl,
   NEXT_PUBLIC_TEST_HOOKS: "1",
+  // A .env.local pulled from Vercel production must not make this a production build,
+  // which refuses the console transport (src/config/env.ts).
+  VERCEL_ENV: "",
 };
