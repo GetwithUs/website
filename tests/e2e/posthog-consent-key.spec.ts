@@ -18,9 +18,12 @@ test("posthog-js reads and writes the cookie choice where the site expects it", 
   await page.route("**/__posthog-slim.mjs", (route) =>
     route.fulfill({ contentType: "application/javascript", body: fs.readFileSync(SLIM) }),
   );
-  // Nothing leaves the browser.
+  // Nothing leaves the browser. PostHog loads some files under /gwr as scripts (its remote
+  // config, config.js), so those get an empty script and the rest the JSON its API returns.
   await page.route("**/gwr/**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: '{"status":1}' }),
+    new URL(route.request().url()).pathname.endsWith(".js")
+      ? route.fulfill({ contentType: "application/javascript", body: "" })
+      : route.fulfill({ status: 200, contentType: "application/json", body: '{"status":1}' }),
   );
   await page.goto("/privacy");
   await page.addScriptTag({
