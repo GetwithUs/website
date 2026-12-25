@@ -1,10 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import Button from "@/components/ui/Button";
 import { publicEnv } from "@/config/public-env";
-import { chooseConsent, getConsent, getServerConsent, subscribeConsent } from "@/lib/analytics";
+import {
+  chooseConsent,
+  getConsent,
+  getServerConsent,
+  pickUpEarlyClick,
+  subscribeConsent,
+} from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 
 const subscribeNothing = () => () => {};
@@ -31,12 +37,17 @@ function useHydrated(): boolean {
  * It is in the server HTML, hidden unless the script in <head> found no stored
  * choice (data-consent="ask", src/lib/consent-script.ts), so it appears in the
  * first paint. Shown seconds later, once PostHog had loaded, it was the largest
- * thing painted on a phone and so the page's LCP. After hydration the consent
- * state decides.
+ * thing painted on a phone and so the page's LCP. A tap on Accept or Decline
+ * before hydration is caught by that script and applied here once hydrated.
+ * After hydration the consent state decides.
  */
 export default function CookieBanner() {
   const { status, open } = useSyncExternalStore(subscribeConsent, getConsent, getServerConsent);
   const hydrated = useHydrated();
+  // Before paint, so a tap caught before hydration never shows the banner again.
+  useLayoutEffect(() => {
+    if (publicEnv.posthogKey) pickUpEarlyClick();
+  }, []);
   if (!publicEnv.posthogKey) return null;
   if (hydrated && (!open || status === "unavailable")) return null;
 
@@ -63,10 +74,15 @@ export default function CookieBanner() {
         </Link>
       </p>
       <div className="flex flex-wrap gap-3">
-        <Button size="sm" onClick={() => chooseConsent(true)}>
+        <Button size="sm" data-consent-choice="accept" onClick={() => chooseConsent(true)}>
           Accept
         </Button>
-        <Button size="sm" variant="secondary" onClick={() => chooseConsent(false)}>
+        <Button
+          size="sm"
+          variant="secondary"
+          data-consent-choice="decline"
+          onClick={() => chooseConsent(false)}
+        >
           Decline
         </Button>
       </div>

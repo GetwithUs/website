@@ -11,10 +11,25 @@
  * - no attribute: analytics is off, or the browser sends Do Not Track or
  *   Global Privacy Control, so there is nothing to ask.
  *
- * It only reads. PostHog stays the record of the choice and is still loaded
- * after the page; src/lib/analytics.ts takes over from this attribute.
+ * While the banner is up and before React has hydrated it, the script also
+ * catches a tap on Accept or Decline: it keeps the choice for the analytics
+ * client (takeEarlyClick), sets data-consent to "chosen" so the banner hides at
+ * once, and sends nothing. Once the banner has hydrated (CONSENT_READY_ATTRIBUTE)
+ * React handles the buttons and the script ignores them.
+ *
+ * PostHog stays the record of the choice and is still loaded after the page;
+ * src/lib/analytics.ts takes over from this attribute.
  */
 export const CONSENT_ATTRIBUTE = "data-consent";
+
+/** On the banner's buttons: "accept" or "decline". */
+const CONSENT_CHOICE_ATTRIBUTE = "data-consent-choice";
+
+/** Set on <html> once the banner has hydrated and React handles its buttons. */
+const CONSENT_READY_ATTRIBUTE = "data-consent-ready";
+
+/** Where the script keeps a choice tapped before hydration. */
+const EARLY_CLICK_KEY = "__gwConsentChoice";
 
 export type StoredConsent = "ask" | "granted" | "denied";
 
@@ -35,7 +50,11 @@ export const consentStorageKey = (projectKey: string) => `__ph_opt_in_out_${proj
 export function consentScript(projectKey: string): string {
   const key = JSON.stringify(consentStorageKey(projectKey));
   const attribute = JSON.stringify(CONSENT_ATTRIBUTE);
-  return `(function(){try{var n=navigator,y=[true,"true",1,"1","yes"],o=["false",0,"0","no",false],s=null,i;var d=[n.doNotTrack,n.msDoNotTrack,window.doNotTrack,n.globalPrivacyControl];for(i=0;i<d.length;i++){if(y.indexOf(d[i])>-1)return}try{s=localStorage.getItem(${key})}catch(e){}if(s===null){var m=document.cookie.split("; ");for(i=0;i<m.length;i++){if(m[i].indexOf(${key}+"=")===0)s=decodeURIComponent(m[i].slice(${key}.length+1))}}document.documentElement.setAttribute(${attribute},y.indexOf(s)>-1?"granted":o.indexOf(s)>-1?"denied":"ask")}catch(e){}})()`;
+  const choice = JSON.stringify(`[${CONSENT_CHOICE_ATTRIBUTE}]`);
+  const choiceAttribute = JSON.stringify(CONSENT_CHOICE_ATTRIBUTE);
+  const ready = JSON.stringify(CONSENT_READY_ATTRIBUTE);
+  const early = JSON.stringify(EARLY_CLICK_KEY);
+  return `(function(){try{var n=navigator,h=document.documentElement,y=[true,"true",1,"1","yes"],o=["false",0,"0","no",false],s=null,i,c;var d=[n.doNotTrack,n.msDoNotTrack,window.doNotTrack,n.globalPrivacyControl];for(i=0;i<d.length;i++){if(y.indexOf(d[i])>-1)return}try{s=localStorage.getItem(${key})}catch(e){}if(s===null){var m=document.cookie.split("; ");for(i=0;i<m.length;i++){if(m[i].indexOf(${key}+"=")===0)s=decodeURIComponent(m[i].slice(${key}.length+1))}}c=y.indexOf(s)>-1?"granted":o.indexOf(s)>-1?"denied":"ask";h.setAttribute(${attribute},c);if(c==="ask")document.addEventListener("click",function(e){var t=e.target,b=t&&t.closest?t.closest(${choice}):null;if(!b||h.hasAttribute(${ready}))return;window[${early}]=b.getAttribute(${choiceAttribute});h.setAttribute(${attribute},"chosen")})}catch(e){}})()`;
 }
 
 /** The choice the script found, read back by the analytics client (null when it set none). */
@@ -43,4 +62,32 @@ export function storedConsent(): StoredConsent | null {
   if (typeof document === "undefined" || !document.documentElement) return null;
   const value = document.documentElement.getAttribute(CONSENT_ATTRIBUTE);
   return value === "ask" || value === "granted" || value === "denied" ? value : null;
+}
+
+/** A tap on Accept (true) or Decline (false) that the script caught before hydration; read once. */
+export function takeEarlyClick(): boolean | null {
+  if (typeof window === "undefined") return null;
+  const store = window as unknown as Record<string, unknown>;
+  const value = store[EARLY_CLICK_KEY];
+  if (value !== "accept" && value !== "decline") return null;
+  delete store[EARLY_CLICK_KEY];
+  return value === "accept";
+}
+
+/** From now on React handles the banner's buttons. */
+export function markConsentReady(): void {
+  document.documentElement.setAttribute(CONSENT_READY_ATTRIBUTE, "");
+}
+
+/**
+ * Stores a Decline where PostHog reads it, before PostHog starts. A Decline on
+ * this page then wins over an Accept that another tab stored meanwhile:
+ * PostHog starts declined and never sends a cookie-identified event first.
+ */
+export function storeDecline(projectKey: string): void {
+  try {
+    localStorage.setItem(consentStorageKey(projectKey), "0");
+  } catch {
+    // Storage blocked: PostHog keeps the choice in memory for this page.
+  }
 }

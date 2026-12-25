@@ -19,8 +19,9 @@ describe("CookieBanner", () => {
     const html = await serverHtml();
     expect(html).toContain('aria-labelledby="cookie-banner-title"');
     expect(html).toContain("hidden in-data-[consent=ask]:grid");
-    expect(html).toContain(">Accept<");
-    expect(html).toContain(">Decline<");
+    // The <head> script recognises these to catch a tap before hydration.
+    expect(html).toMatch(/data-consent-choice="accept"[^>]*>Accept</);
+    expect(html).toMatch(/data-consent-choice="decline"[^>]*>Decline</);
   });
 
   it("is not rendered at all while analytics is off", async () => {

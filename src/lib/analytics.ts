@@ -1,7 +1,12 @@
 import type { CaptureResult, PostHog, PostHogConfig } from "posthog-js/dist/module.slim";
 import { ANALYTICS_PATH, posthogHosts } from "@/config/analytics";
 import { publicEnv } from "@/config/public-env";
-import { storedConsent } from "@/lib/consent-script";
+import {
+  markConsentReady,
+  storeDecline,
+  storedConsent,
+  takeEarlyClick,
+} from "@/lib/consent-script";
 
 /** The product events the site sends. Pageviews, clicks, and page speed are captured automatically. */
 export type AnalyticsEvent =
@@ -48,13 +53,22 @@ const queue: QueuedEvent[] = [];
 const QUEUE_LIMIT = 20;
 
 const UNAVAILABLE: ConsentView = { status: "unavailable", open: false };
-let consent: ConsentView =
-  storedConsent() === "ask" ? { status: "pending", open: true } : UNAVAILABLE;
-const listeners = new Set<() => void>();
 // A choice made on the banner before PostHog had loaded, applied as soon as it has.
 let earlyChoice: boolean | null = null;
+let consent: ConsentView = initialConsent();
+const listeners = new Set<() => void>();
 // Each choice gets a number, so a slower Accept never overrides a later Decline.
 let choices = 0;
+
+/** Where the page starts: a tap the <head> script caught, the banner open, or nothing to ask. */
+function initialConsent(): ConsentView {
+  const tapped = takeEarlyClick();
+  if (tapped !== null) {
+    earlyChoice = tapped;
+    return { status: tapped ? "granted" : "denied", open: false };
+  }
+  return storedConsent() === "ask" ? { status: "pending", open: true } : UNAVAILABLE;
+}
 
 function setConsent(next: ConsentView): void {
   consent = next;
@@ -131,10 +145,23 @@ async function applyChoice(posthog: PostHog, accept: boolean): Promise<void> {
  * kept and applied once it has; until then nothing is sent at all.
  */
 export function chooseConsent(accept: boolean): void {
+  const status = accept ? "granted" : "denied";
   if (consent.status === "unavailable") return;
+  // The same tap seen twice (by the <head> script and by React replaying it) counts once.
+  if (consent.status === status && !consent.open) return;
   if (client) void applyChoice(client, accept);
   else earlyChoice = accept;
-  setConsent({ status: accept ? "granted" : "denied", open: false });
+  setConsent({ status, open: false });
+}
+
+/**
+ * Called once the banner has hydrated: applies a tap the <head> script caught
+ * since this module loaded, and from now on leaves the buttons to React.
+ */
+export function pickUpEarlyClick(): void {
+  const tapped = takeEarlyClick();
+  if (tapped !== null) chooseConsent(tapped);
+  markConsentReady();
 }
 
 /** Opens the cookie banner again, from "Cookie settings" in the footer. */
@@ -279,12 +306,14 @@ function beforeSend(event: CaptureResult): CaptureResult | null {
  * rest are switched off below and not downloaded at all.
  */
 async function load(key: string): Promise<void> {
-  // A visitor who already accepted (or just did, on the banner) is recorded from the start.
-  const recording = storedConsent() === "granted" || earlyChoice === true;
+  // A visitor who already accepted, or just did on this page, is recorded from the start.
+  const recording = (earlyChoice ?? storedConsent() === "granted") && storedConsent() !== "denied";
   const [{ posthog, AnalyticsExtensions }, recorder] = await Promise.all([
     import("@/lib/posthog-client"),
     recording ? loadRecorder() : null,
   ]);
+  // A Decline on this page wins over an Accept another tab stored meanwhile: PostHog starts declined.
+  if (earlyChoice === false) storeDecline(key);
   posthog.init(key, {
     __extensionClasses: { ...AnalyticsExtensions, ...recorder },
     api_host: ANALYTICS_PATH,
@@ -324,14 +353,18 @@ async function load(key: string): Promise<void> {
   });
   client = posthog;
   const status = browserAsksNotToTrack() ? "unavailable" : posthog.get_explicit_consent_status();
-  if (status === "granted") setHeatmaps(true);
   // Events from before PostHog loaded go out under the choice stored then (none: no cookies).
   for (const { event, properties, page, at } of queue.splice(0)) {
     posthog.capture(event, { ...properties, ...page }, { timestamp: at });
   }
-  if (status === "pending" && earlyChoice !== null) {
-    await applyChoice(posthog, earlyChoice);
+  if (status !== "unavailable" && earlyChoice !== null) {
+    // The choice made on this page, except that a Decline stored by another tab wins over an Accept.
+    const accept = earlyChoice && status !== "denied";
+    if (accept && status === "granted") setHeatmaps(true);
+    else await applyChoice(posthog, accept);
+    setConsent({ status: accept ? "granted" : "denied", open: false });
   } else {
+    if (status === "granted") setHeatmaps(true);
     setConsent({ status, open: status === "pending" });
   }
 }
