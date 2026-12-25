@@ -34,7 +34,7 @@ Target: Vercel for the app, Neon for Postgres, Resend for email. Another Postgre
 12. [ ] Confirm `/privacy` and `/terms` are complete, dated, linked from the footer, and reviewed by a lawyer.
 13. [ ] Check the security headers with a scanner (for example securityheaders.com) and confirm the service page 3D panels run under the CSP in Chrome, Safari, and Firefox on desktop, and on one iOS and one Android device.
 14. [ ] Turn on the chosen analytics and confirm no cookies are set on the public site (browser dev tools, Application, Cookies).
-15. [ ] Backups, following [restore.md](restore.md): Neon's restore window checked and recorded; the nightly encrypted dump set up (the read-only `backup_reader` role, the `BACKUP_DATABASE_URL` secret, the `BACKUP_AGE_RECIPIENT` variable, the private key in the password manager and on one offline copy); one manual run of the Database backup workflow green; one test restore into a Neon branch done and recorded; the Blob images copied once.
+15. [ ] Backups, following [restore.md](restore.md): Neon's restore window checked and recorded; the nightly encrypted dump set up (the read-only `backup_reader` role, the `BACKUP_DATABASE_URL` secret, the `BACKUP_AGE_RECIPIENT` variable, the private key in the password manager and on one offline copy); one manual run of the Database backup workflow green; one test restore into a Neon branch done and recorded; the Blob images copied once. Then every three months: a test restore, and a check that Database backup still runs every night (GitHub turns off scheduled workflows in a public repository after 60 days without activity).
 
 ## Before launch: design lab
 

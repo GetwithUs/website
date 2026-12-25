@@ -20,7 +20,7 @@ To use it after a bad change (rows deleted, a migration gone wrong): create a br
 `.github/workflows/db-backup.yml` runs every night at 21:37 UTC (03:07 in India), and from the Actions tab at any time (Database backup, Run workflow). It:
 
 1. dumps the database with `pg_dump` 18 (from the official `postgres:18` image; a `pg_dump` must be at least the server's major version, and Neon runs 16 or 17) as a custom-format archive,
-2. checks that `pg_restore` can read the archive,
+2. checks that `pg_restore` can read the archive and that it is not empty (the run fails otherwise),
 3. encrypts it with [age](https://age-encryption.org) to the public key in `BACKUP_AGE_RECIPIENT`, and deletes the plain copy,
 4. refuses to upload anything that does not start with the age header, and
 5. uploads the encrypted file as the artifact `db-backup-<run id>`, kept for 30 days.
@@ -31,7 +31,7 @@ Until both settings below exist, every run is skipped with a notice ("Database b
 
 ### One-time setup
 
-**1. A read-only role.** Open the Neon SQL Editor on the production branch and database (`neondb` unless you renamed it), signed in as the owner role (`neondb_owner`), and run the following with a fresh password (`openssl rand -base64 30`):
+**1. A read-only role.** Open the Neon SQL Editor on the production branch and database (`neondb` unless you renamed it), signed in as the owner role (`neondb_owner`), and run the following with a fresh password (`openssl rand -hex 32`, letters and digits only, so it goes into a URL as it is):
 
 ```sql
 CREATE ROLE backup_reader WITH LOGIN PASSWORD 'paste-a-new-random-password-here';
@@ -48,7 +48,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public, drizzle GRANT SELECT ON SEQUENCES TO 
 
 Do not create this role on the Neon Roles page: roles made there can write. The role can read every row (that is the point) but cannot change anything; a write fails with "cannot execute ... in a read-only transaction". If a migration is ever run as a different role, repeat the two `GRANT SELECT ON ALL` lines after it, or the next backup fails with "permission denied" and says which table.
 
-**2. The connection string.** In Neon, Connect, pick the production branch, the `neondb` database, the `backup_reader` role, and turn **Connection pooling off**: `pg_dump` needs a direct connection, so the host must not contain `-pooler`. Add it to GitHub as a repository secret: Settings, Secrets and variables, Actions, New repository secret, name `BACKUP_DATABASE_URL`. It looks like `postgresql://backup_reader:...@ep-....neon.tech/neondb?sslmode=require&channel_binding=require`.
+**2. The connection string.** In Neon, Connect, pick the production branch, the `neondb` database, the `backup_reader` role, and turn **Connection pooling off**: `pg_dump` needs a direct connection, so the host must not contain `-pooler`. Add it to GitHub as a repository secret: Settings, Secrets and variables, Actions, New repository secret, name `BACKUP_DATABASE_URL`. It looks like `postgresql://backup_reader:...@ep-....neon.tech/neondb?sslmode=require&channel_binding=require`. If the password has any character other than letters and digits, percent-encode it in the URL (`/` becomes `%2F`, `@` becomes `%40`, `+` becomes `%2B`, and so on): an unencoded one breaks the URL, and Postgres's error message can quote part of the password. For that reason the workflow does not print the error when it cannot connect; try the same URL with `psql` on your computer to see it.
 
 **3. An age key pair.** On your own computer, install age (`winget install FiloSottile.age`, `brew install age`, or a release from [github.com/FiloSottile/age](https://github.com/FiloSottile/age/releases)) and run:
 
@@ -117,7 +117,7 @@ Use this both for a test restore and for a real one; only the last step differs.
 
 5. Test restore: delete the branch, delete `getwithus.dump`, and add a line to the table below. Real restore: point `DATABASE_URL` in Vercel (Production) at the restored database's **pooled** connection string, redeploy, and check the admin. If the restore went into a new project, also update the `DATABASE_URL` secret of the `production` GitHub environment (migrations) and repeat the one-time setup for backups there.
 
-Test a restore when the backup is first set up and then every three months.
+Test a restore when the backup is first set up and then every three months. At the same time, check that Database backup has run every night (Actions, Database backup): GitHub turns off scheduled workflows in a public repository after 60 days without activity in it, and shows a button there to turn the workflow back on.
 
 ## Vercel Blob images
 

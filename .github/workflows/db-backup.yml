@@ -81,11 +81,19 @@ jobs:
           plain="$RUNNER_TEMP/getwithus.dump"
           trap 'rm -f "$plain"' EXIT
           pg_dump --version
-          psql "$DATABASE_URL" -XAtc "select 'Server ' || current_setting('server_version')"
+          # libpq errors can quote part of a malformed URL (an unencoded password), and
+          # GitHub masks only the whole secret, so this first connection shows none.
+          if ! server=$(psql "$DATABASE_URL" -XAtc "select current_setting('server_version')" 2> /dev/null); then
+            echo "::error::Could not connect with BACKUP_DATABASE_URL. Check the password, that special characters in it are percent-encoded, and that the host is the direct one (no -pooler). Try the same URL with psql on your computer to see the error."
+            exit 1
+          fi
+          echo "Server $server"
 
           pg_dump --format=custom --no-owner --no-privileges --file="$plain" "$DATABASE_URL"
-          # A dump that pg_restore cannot read fails tonight, not on the day it is needed.
-          echo "Objects in the dump: $(pg_restore --list "$plain" | grep -cv '^;')"
+          # A dump that pg_restore cannot read, or that holds nothing, fails tonight, not on
+          # the day it is needed. (grep -c exits 1 on a count of 0.)
+          objects=$(pg_restore --list "$plain" | grep -cv '^;')
+          echo "Objects in the dump: $objects"
 
           printf '%s\n' "$RECIPIENTS" > "$RUNNER_TEMP/recipients.txt"
           mkdir -p backup
