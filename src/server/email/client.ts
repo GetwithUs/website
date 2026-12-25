@@ -19,6 +19,32 @@ export type OutgoingEmail = {
   idempotencyKey?: string;
 };
 
+/**
+ * Whether a send failed because the recipient's address was refused outright,
+ * not because of the provider, the transport, or our own settings. Deliberately
+ * narrow, since a refused address is not reported to the team: SMTP must refuse
+ * the RCPT TO with a permanent 5xx whose enhanced status is 5.1.x (bad mailbox or
+ * domain; a policy refusal such as "relaying denied" is 5.7.x and stays a
+ * failure), and Resend must answer 422 validation_error about the `to` field.
+ */
+export function isRecipientRejection(cause: unknown): boolean {
+  if (typeof cause !== "object" || cause === null) return false;
+  const error = cause as Record<string, unknown>;
+  if (error.code === "EENVELOPE") {
+    return (
+      error.command === "RCPT TO" &&
+      typeof error.response === "string" &&
+      /^5\d\d[ -]5\.1\.\d+/.test(error.response)
+    );
+  }
+  return (
+    error.name === "validation_error" &&
+    error.statusCode === 422 &&
+    typeof error.message === "string" &&
+    error.message.includes("`to`")
+  );
+}
+
 let resend: Resend | null = null;
 let smtpTransport: Transporter | null = null;
 
@@ -93,7 +119,7 @@ export async function sendEmail(email: OutgoingEmail): Promise<Result<{ id: stri
       return ok({ id: info.messageId ?? null });
     } catch (error) {
       logger.error("SMTP sendMail failed", { error: String(error) });
-      return err(emailError(error));
+      return err(emailError(error, { recipientRejected: isRecipientRejection(error) }));
     }
   }
 
@@ -110,7 +136,7 @@ export async function sendEmail(email: OutgoingEmail): Promise<Result<{ id: stri
       },
       { signal: AbortSignal.timeout(5000), idempotencyKey: email.idempotencyKey },
     );
-    if (error) return err(emailError(error));
+    if (error) return err(emailError(error, { recipientRejected: isRecipientRejection(error) }));
     return ok({ id: data?.id ?? null });
   } catch (error) {
     return err(emailError(error));

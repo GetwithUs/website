@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IntegrationLead, LeadSubmission } from "@/features/leads/schema";
-import type { Lead, LeadEvent } from "@/features/leads/types";
-import { emailError } from "@/lib/errors";
+import type { Lead } from "@/features/leads/types";
+import { emailError, rateLimited } from "@/lib/errors";
 
 const repository = vi.hoisted(() => ({
   createLeadWithVerification: vi.fn(),
   createVerifiedLead: vi.fn(),
   findLeadById: vi.fn(),
-  listLeadEvents: vi.fn(),
   recordLeadEvent: vi.fn(),
 }));
 const sendEmail = vi.hoisted(() => vi.fn());
+const rateLimit = vi.hoisted(() => vi.fn());
 const notifyCodeEmailFailed = vi.hoisted(() => vi.fn());
 vi.mock("@/features/leads/repository", () => repository);
 vi.mock("@/server/email/client", () => ({ sendEmail }));
@@ -24,7 +24,7 @@ vi.mock("@/features/leads/bot-checks", () => ({
 }));
 vi.mock("@/server/rate-limit", () => ({
   checkRateLimits: async () => ({ ok: true, data: null }),
-  rateLimit: async () => ({ ok: true, data: null }),
+  rateLimit,
 }));
 vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
@@ -69,15 +69,6 @@ const submission = {
 const context = { ip: "127.0.0.1", ipHash: "hash", requestId: "req-1" };
 const now = new Date("2026-12-20T10:00:00Z");
 
-const event = (type: LeadEvent["type"]): LeadEvent => ({
-  id: crypto.randomUUID(),
-  leadId: LEAD_ID,
-  type,
-  actor: "system",
-  data: {},
-  createdAt: now,
-});
-
 beforeEach(() => {
   repository.createLeadWithVerification.mockResolvedValue({
     ok: true,
@@ -86,6 +77,7 @@ beforeEach(() => {
   repository.recordLeadEvent.mockResolvedValue({ ok: true, data: null });
   repository.findLeadById.mockResolvedValue({ ok: true, data: lead });
   notifyCodeEmailFailed.mockResolvedValue({ ok: true, data: { notificationId: "n-1" } });
+  rateLimit.mockResolvedValue({ ok: true, data: { remaining: 0 } });
 });
 
 afterEach(() => {
@@ -122,6 +114,21 @@ describe("submitLead", () => {
     );
   });
 
+  it("asks for another address, and alerts nobody, when the address itself is refused", async () => {
+    sendEmail.mockResolvedValue({
+      ok: false,
+      error: emailError(new Error("550 5.1.1 no such user"), { recipientRejected: true }),
+    });
+    const result = await submitLead(submission, context, now);
+
+    expect(!result.ok && result.error.code).toBe("VALIDATION_ERROR");
+    expect(!result.ok && result.error.details?.fieldErrors).toEqual({
+      email: [expect.stringContaining("could not deliver email to this address")],
+    });
+    // Not a failed code email: no event, so no 30-day retention and no alert.
+    expect(repository.recordLeadEvent).not.toHaveBeenCalled();
+  });
+
   it("sends the code with an idempotency key for this lead and code", async () => {
     sendEmail.mockResolvedValue({ ok: true, data: { id: "email-1" } });
     const result = await submitLead(submission, context, now);
@@ -145,32 +152,26 @@ describe("submitLead", () => {
 });
 
 describe("alertCodeEmailFailed", () => {
-  it("alerts the team on a lead's first failed code email", async () => {
-    repository.listLeadEvents.mockResolvedValue({
-      ok: true,
-      data: [event("created"), event("verification_send_failed")],
-    });
+  it("alerts the team once it claims the lead's alert for the day", async () => {
     await alertCodeEmailFailed(LEAD_ID, "req-1");
+    expect(rateLimit).toHaveBeenCalledWith({
+      key: `alert:code_email:${LEAD_ID}`,
+      limit: 1,
+      windowSeconds: 86400,
+    });
     expect(notifyCodeEmailFailed).toHaveBeenCalledWith(lead, { requestId: "req-1" });
   });
 
-  it("stays quiet on later failures for the same lead", async () => {
-    repository.listLeadEvents.mockResolvedValue({
-      ok: true,
-      data: [event("verification_send_failed"), event("verification_send_failed")],
-    });
+  it("stays quiet when this lead's alert was already sent today", async () => {
+    rateLimit.mockResolvedValue({ ok: false, error: rateLimited(3600) });
     await alertCodeEmailFailed(LEAD_ID, "req-1");
     expect(notifyCodeEmailFailed).not.toHaveBeenCalled();
   });
 
-  it("stays quiet once the visitor has confirmed anyway", async () => {
+  it("stays quiet once the visitor confirmed or the team took the lead", async () => {
     repository.findLeadById.mockResolvedValue({
       ok: true,
-      data: { ...lead, status: "new", emailVerifiedAt: now },
-    });
-    repository.listLeadEvents.mockResolvedValue({
-      ok: true,
-      data: [event("verification_send_failed")],
+      data: { ...lead, status: "contacted" },
     });
     await alertCodeEmailFailed(LEAD_ID, "req-1");
     expect(notifyCodeEmailFailed).not.toHaveBeenCalled();

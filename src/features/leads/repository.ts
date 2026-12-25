@@ -146,6 +146,11 @@ export type VerificationOutcome =
  * only if it is still unconsumed, moves the lead from `pending_verification` to
  * `new`, and writes the `verified` event. A second request for the same lead
  * waits for the lock and then sees the lead verified, so it writes nothing.
+ *
+ * The lock is FOR NO KEY UPDATE, not FOR UPDATE: inserting a row that references
+ * the lead (a resend's new code) takes FOR KEY SHARE on it, which FOR UPDATE
+ * would block while this transaction waits on that resend's code rows, a
+ * deadlock. Two verifications still exclude each other.
  */
 export async function completeVerification(
   leadId: string,
@@ -154,7 +159,11 @@ export async function completeVerification(
 ): Promise<Result<VerificationOutcome>> {
   try {
     const outcome = await db.transaction(async (tx): Promise<VerificationOutcome> => {
-      const [current] = await tx.select().from(leads).where(eq(leads.id, leadId)).for("update");
+      const [current] = await tx
+        .select()
+        .from(leads)
+        .where(eq(leads.id, leadId))
+        .for("no key update");
       if (!current) return { outcome: "gone" };
       if (current.emailVerifiedAt) return { outcome: "already_verified", lead: toLead(current) };
       if (current.status !== "pending_verification") return { outcome: "conflict" };

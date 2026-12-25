@@ -141,9 +141,19 @@ export function dbError(cause: unknown): AppError {
   return new AppError("DB_ERROR", "Database query failed.", { cause });
 }
 
-/** An email provider call failed. */
-export function emailError(cause: unknown): AppError {
-  return new AppError("EMAIL_ERROR", "Email delivery failed.", { cause });
+/**
+ * An email provider call failed. `recipientRejected` marks a definite refusal of
+ * the address itself (it does not exist), as opposed to a provider or transport
+ * failure. Server errors never expose their details, so the flag stays internal.
+ */
+export function emailError(
+  cause: unknown,
+  options: { recipientRejected?: boolean } = {},
+): AppError {
+  return new AppError("EMAIL_ERROR", "Email delivery failed.", {
+    cause,
+    details: options.recipientRejected ? { recipientRejected: true } : undefined,
+  });
 }
 
 /** Anything unexpected. */

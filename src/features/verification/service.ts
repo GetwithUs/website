@@ -25,6 +25,7 @@ import {
   notFound,
   rateLimited,
   verificationExpired,
+  validationError,
   verificationInvalid,
   verificationLocked,
 } from "@/lib/errors";
@@ -39,6 +40,25 @@ const leadGone = () => notFound("That request has expired. Send the form again."
 /** The lead left verification another way, for example the team already changed its status. */
 const leadAlreadyHandled = () =>
   conflict("Our team already has this request, so there is nothing more to confirm.");
+
+const ADDRESS_REFUSED =
+  "We could not deliver email to this address. Check it for typos, or use a different email.";
+
+/** Whether a failed code email failed because the address itself was refused. */
+export function isAddressRefusal(error: AppError): boolean {
+  return error.details?.recipientRejected === true;
+}
+
+/**
+ * The answer when the email provider refused the address outright (no such
+ * mailbox or domain): the visitor's to fix, like a typo, so it is a validation
+ * error on the email field. It is not recorded as a failed code email, so it
+ * alerts nobody and the lead is not kept longer; a bot cannot use a made-up
+ * domain to put its text in front of the team.
+ */
+export function addressRefused(): AppError {
+  return validationError(ADDRESS_REFUSED, { fieldErrors: { email: [ADDRESS_REFUSED] } });
+}
 
 /** A fresh code and its stored hash. The plain code exists only long enough to email it. */
 export function newCode(): { code: string; codeHash: string } {
@@ -163,7 +183,9 @@ export async function verifyCode(
 
 /**
  * Sends a new code, invalidating earlier ones. Allowed 60 seconds after the last
- * code, at most three times an hour per lead.
+ * code, at most three times an hour per lead, and only while the lead still
+ * awaits verification. The cooldown and status are checked again under a lock
+ * on the lead when the code is replaced, so two requests at once cannot both pass.
  */
 export async function resendCode(
   leadId: string,
@@ -174,7 +196,9 @@ export async function resendCode(
   const lead = found.data;
   if (!lead) return err(leadGone());
   if (lead.emailVerifiedAt) return err(conflict("This email is already confirmed."));
+  if (lead.status !== "pending_verification") return err(leadAlreadyHandled());
 
+  // A quick answer during the cooldown, before it uses up one of the hour's resends.
   const lastSent = await latestCodeSentAt(leadId);
   if (!lastSent.ok) return lastSent;
   if (lastSent.data) {
@@ -195,14 +219,29 @@ export async function resendCode(
     codeHash,
     new Date(now.getTime() + CODE_TTL_MS),
     now,
+    RESEND_COOLDOWN_MS,
   );
   if (!replaced.ok) return replaced;
+  switch (replaced.data.outcome) {
+    case "cooldown":
+      return err(rateLimited(replaced.data.retryAfterSeconds));
+    case "already_verified":
+      return err(conflict("This email is already confirmed."));
+    case "handled":
+      return err(leadAlreadyHandled());
+    case "gone":
+      return err(leadGone());
+  }
 
   const sent = await sendCodeEmail(lead.email, code, {
     leadId,
     verificationId: replaced.data.id,
   });
   if (!sent.ok) {
+    if (isAddressRefusal(sent.error)) {
+      logger.warn("Verification code address refused", { leadId });
+      return err(addressRefused());
+    }
     await recordCodeEmailFailure(leadId, sent.error, { resend: true });
     return sent;
   }

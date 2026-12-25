@@ -108,7 +108,10 @@ describe("resendCode", () => {
       ok: true,
       data: new Date("2026-12-20T10:00:00Z"),
     });
-    verifications.replaceVerification.mockResolvedValue({ ok: true, data: { id: "code-2" } });
+    verifications.replaceVerification.mockResolvedValue({
+      ok: true,
+      data: { outcome: "replaced", id: "code-2" },
+    });
   });
 
   it("gives the new code its own idempotency key", async () => {
@@ -118,6 +121,50 @@ describe("resendCode", () => {
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({ idempotencyKey: `verification-code/${LEAD_ID}/code-2` }),
     );
+  });
+
+  it("passes the cooldown to the locked replace and answers its verdicts", async () => {
+    sendEmail.mockResolvedValue({ ok: true, data: { id: "email-2" } });
+    await resendCode(LEAD_ID, now);
+    expect(verifications.replaceVerification).toHaveBeenCalledWith(
+      LEAD_ID,
+      expect.any(String),
+      new Date(now.getTime() + 10 * 60 * 1000),
+      now,
+      60_000,
+    );
+
+    // Another resend got in first, inside the cooldown.
+    verifications.replaceVerification.mockResolvedValue({
+      ok: true,
+      data: { outcome: "cooldown", retryAfterSeconds: 42 },
+    });
+    const cooled = await resendCode(LEAD_ID, now);
+    expect(!cooled.ok && cooled.error.code).toBe("RATE_LIMITED");
+    expect(!cooled.ok && cooled.error.details).toEqual({ retryAfterSeconds: 42 });
+
+    // The team moved the lead between the first check and the lock.
+    verifications.replaceVerification.mockResolvedValue({ ok: true, data: { outcome: "handled" } });
+    const handled = await resendCode(LEAD_ID, now);
+    expect(!handled.ok && handled.error.code).toBe("CONFLICT");
+  });
+
+  it("sends no new code for a lead the team already moved", async () => {
+    leads.findLeadById.mockResolvedValue({ ok: true, data: { ...pending, status: "spam" } });
+    const result = await resendCode(LEAD_ID, now);
+    expect(!result.ok && result.error.code).toBe("CONFLICT");
+    expect(verifications.replaceVerification).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("asks for another address, records nothing, when the address is refused", async () => {
+    sendEmail.mockResolvedValue({
+      ok: false,
+      error: emailError(new Error("550 5.1.1 no such user"), { recipientRejected: true }),
+    });
+    const result = await resendCode(LEAD_ID, now);
+    expect(!result.ok && result.error.code).toBe("VALIDATION_ERROR");
+    expect(leads.recordLeadEvent).not.toHaveBeenCalled();
   });
 
   it("records a failed email on the lead and still reports the failure", async () => {

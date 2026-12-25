@@ -90,7 +90,11 @@ curl -s https://example.com/api/v1/forms/token
 
 Creates a lead awaiting verification and emails a 6-digit code. `source` selects the shape: `contact` or `brief`.
 
-If the code email fails, the lead is still stored and the answer is still `201`, with `codeSent: false`. The code step then says the email did not go out and offers Resend (if the delayed email does arrive, its code still works). A `verification_send_failed` event goes on the lead's timeline, the team is alerted (see [notifications.md](notifications.md)), and the cleanup keeps the lead for 30 days instead of 7. The email is sent with an idempotency key for that lead and code (Resend only; SMTP has no such feature), so a repeated send of the same code is delivered only once.
+If the code email fails, the lead is still stored and the answer is still `201`, with `codeSent: false`. The code step then says the email did not go out and offers Resend (if the delayed email does arrive, its code still works). A `verification_send_failed` event goes on the lead's timeline, the team is alerted (at most once a day per lead; see [notifications.md](notifications.md)), and the cleanup keeps the lead for 30 days instead of 7.
+
+The exception is a definite refusal of the address itself: the SMTP server refuses the recipient with a permanent `5.1.x` status (no such mailbox or domain), or Resend answers `422 validation_error` about the `to` field. That is the visitor's to fix, like a typo, so the answer is `400 VALIDATION_ERROR` with `fieldErrors.email` ("We could not deliver email to this address. Check it for typos, or use a different email."). Nothing is recorded, nobody is alerted, and the lead is cleaned up after 7 days like any unconfirmed one; a made-up domain therefore cannot put a bot's text in front of the team. Any other failure (timeouts, the provider being down, our own settings, a policy refusal such as "relaying denied") counts as a failed code email.
+
+The email is sent with an idempotency key for that lead and code (Resend only; SMTP has no such feature), so a repeated send of the same code is delivered only once.
 
 Contact body:
 
@@ -133,7 +137,7 @@ curl -s -X POST https://example.com/api/v1/leads \
 
 A filled honeypot gets the same `201` shape with a random `leadId`, and nothing is stored or sent.
 
-Errors: `403 FORBIDDEN`, `400 VALIDATION_ERROR`, `400 BOT_CHECK_FAILED`, `429 RATE_LIMITED`, `500 DB_ERROR`.
+Errors: `403 FORBIDDEN`, `400 VALIDATION_ERROR` (also for an address the email provider refused), `400 BOT_CHECK_FAILED`, `429 RATE_LIMITED`, `500 DB_ERROR`.
 
 ### POST /api/v1/leads/verify
 
@@ -169,7 +173,7 @@ Other errors: `410 VERIFICATION_EXPIRED` (also when a newer code replaced this o
 
 ### POST /api/v1/leads/resend
 
-Issues a new code and invalidates the previous one.
+Issues a new code and invalidates the previous one. The cooldown and the lead's status are checked again under a lock on the lead while the code is replaced, so two requests at once cannot both get a code, and a verification racing a resend never deadlocks with it.
 
 ```sh
 curl -s -X POST https://example.com/api/v1/leads/resend \
@@ -181,7 +185,7 @@ curl -s -X POST https://example.com/api/v1/leads/resend \
 { "ok": true, "data": { "resendAvailableAt": "2026-10-31T10:02:00.000Z" } }
 ```
 
-Errors: `429 RATE_LIMITED` with `Retry-After` inside the 60 second cooldown or past 3 an hour, `409 CONFLICT` when the email is already confirmed, `502 EMAIL_ERROR` when the email fails (recorded on the lead; the team is alerted the first time a lead's code email fails), `404 NOT_FOUND`, `403 FORBIDDEN`.
+Errors: `429 RATE_LIMITED` with `Retry-After` inside the 60 second cooldown or past 3 an hour, `409 CONFLICT` when the email is already confirmed or the team already moved the lead out of "Awaiting verification", `400 VALIDATION_ERROR` when the provider refused the address, `502 EMAIL_ERROR` when the email fails otherwise (recorded on the lead, and the team is alerted at most once a day per lead), `404 NOT_FOUND`, `403 FORBIDDEN`.
 
 ### POST /api/v1/integrations/leads
 
@@ -226,7 +230,7 @@ Used by the admin header badge every 30 seconds. Needs the admin session cookie;
 
 Vercel Cron calls it daily at 03:00 UTC (`vercel.json`) with `GET` and the bearer token; `POST` is accepted for manual runs. Deletes leads never verified after 7 days (30 days when their code email failed, so the team can still reply), consumed or expired verifications older than a day, and rate-limit rows older than 24 hours.
 
-It then looks for orphaned images in Vercel Blob: uploads under `blog/` and `clients/` older than 7 days whose file name appears nowhere in the database (every column of every table is searched, so covers, logos, and images inside blog or case-study Markdown all count). By default it only lists them in the log and in `orphanBlobs.orphans`. It deletes them only when `BLOB_CLEANUP_DELETE=1` is set on the production deployment (never on previews or locally, which may share the Blob store with another database), at most 50 a run, and deletes nothing if the database check fails. `orphanBlobs` is `null` without `BLOB_READ_WRITE_TOKEN` or when the Blob sweep failed (logged; the rest of the cleanup still counts).
+It then looks for orphaned images in Vercel Blob: uploads under `blog/` and `clients/`, older than 7 days, named the way the upload routes name them (`<uuid>.<ext>`), whose UUID appears in no file name anywhere in the database. Every row of every table is read once as text, so covers, logos, and images inside blog or case-study Markdown all count, and only the matches leave the database. A file with any other name (put there by hand) is never swept, and a database without the blog and client tables is treated as a failed check. By default it only lists them in the log and in `orphanBlobs.orphans`. It deletes them only when `BLOB_CLEANUP_DELETE=1` is set on the production deployment (never on previews or locally, which may share the Blob store with another database), at most 50 a run, and deletes nothing if the database check fails. `orphanBlobs` is `null` without `BLOB_READ_WRITE_TOKEN` or when the Blob sweep failed (logged; the rest of the cleanup still counts).
 
 ```sh
 curl -s -X POST https://example.com/api/v1/cron/cleanup -H "Authorization: Bearer $CRON_SECRET"

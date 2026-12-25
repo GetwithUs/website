@@ -4,7 +4,7 @@ import type { ActiveVerification } from "@/features/leads/types";
 import { dbError } from "@/lib/errors";
 import { err, ok, type Result } from "@/lib/result";
 import { db } from "@/server/db/client";
-import { emailVerifications } from "@/server/db/schema";
+import { emailVerifications, leads } from "@/server/db/schema";
 
 /** The newest unconsumed code for a lead, or null when every code is used up. */
 export async function findActiveVerification(
@@ -69,18 +69,51 @@ export async function consumeVerification(id: string, now: Date): Promise<Result
   }
 }
 
+/** What happened when a new code was asked for. */
+export type ReplaceOutcome =
+  | { outcome: "replaced"; id: string }
+  /** The last code is younger than the cooldown. */
+  | { outcome: "cooldown"; retryAfterSeconds: number }
+  | { outcome: "already_verified" }
+  /** The lead left `pending_verification` some other way, for example an admin changed its status. */
+  | { outcome: "handled" }
+  | { outcome: "gone" };
+
 /**
- * Issues a new code: every earlier code for the lead is consumed first, in one
- * transaction. Returns the new code's ID.
+ * Issues a new code in one transaction: locks the lead, checks it still awaits
+ * verification and that its last code is older than `cooldownMs`, consumes every
+ * earlier code, and inserts the new one. The lock makes concurrent resends (and a
+ * verification racing a resend) take turns, so the cooldown cannot be skipped by
+ * sending twice at once. It is taken before any code row, like
+ * completeVerification does, so the two never wait on each other in a cycle.
  */
 export async function replaceVerification(
   leadId: string,
   codeHash: string,
   expiresAt: Date,
   now: Date,
-): Promise<Result<{ id: string }>> {
+  cooldownMs: number,
+): Promise<Result<ReplaceOutcome>> {
   try {
-    const created = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx): Promise<ReplaceOutcome> => {
+      const [lead] = await tx
+        .select({ status: leads.status, emailVerifiedAt: leads.emailVerifiedAt })
+        .from(leads)
+        .where(eq(leads.id, leadId))
+        .for("no key update");
+      if (!lead) return { outcome: "gone" };
+      if (lead.emailVerifiedAt) return { outcome: "already_verified" };
+      if (lead.status !== "pending_verification") return { outcome: "handled" };
+
+      const [latest] = await tx
+        .select({ createdAt: emailVerifications.createdAt })
+        .from(emailVerifications)
+        .where(eq(emailVerifications.leadId, leadId))
+        .orderBy(desc(emailVerifications.createdAt))
+        .limit(1);
+      const wait = latest ? latest.createdAt.getTime() + cooldownMs - now.getTime() : 0;
+      if (wait > 0) return { outcome: "cooldown", retryAfterSeconds: Math.ceil(wait / 1000) };
+
       await tx
         .update(emailVerifications)
         .set({ consumedAt: now })
@@ -89,9 +122,9 @@ export async function replaceVerification(
         .insert(emailVerifications)
         .values({ leadId, codeHash, expiresAt })
         .returning({ id: emailVerifications.id });
-      return row;
+      return { outcome: "replaced", id: row.id };
     });
-    return ok(created);
+    return ok(outcome);
   } catch (error) {
     return err(dbError(error));
   }

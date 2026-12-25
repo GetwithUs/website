@@ -1,14 +1,15 @@
 import { createHmac, randomUUID } from "node:crypto";
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, APIResponse } from "@playwright/test";
 import postgres from "postgres";
-import { createAdminSession } from "./support/db";
+import { createAdminSession, resetRateLimits } from "./support/db";
 import { baseUrl, databaseUrl, serverEnv } from "./support/env";
 import { expect, test } from "./support/test";
 
 /*
  * Lead integrity against the real server and database: verifying twice, verifying a
- * lead the team already handled, integration retries, and the cleanup keeping a lead
- * whose code email failed. Rows are written directly, like support/db.ts does.
+ * lead the team already handled, verify and resend racing (locks), integration
+ * retries, and the cleanup keeping a lead whose code email failed. Rows are written
+ * directly, like support/db.ts does.
  */
 
 const sql = postgres(databaseUrl, { max: 2, prepare: false, onnotice: () => undefined });
@@ -20,7 +21,13 @@ const CODE = "042517";
 
 /** A lead awaiting verification with an active code, `CODE`, as the form would leave it. */
 async function insertPendingLead(
-  options: { status?: string; daysOld?: number; codeEmailFailed?: boolean } = {},
+  options: {
+    status?: string;
+    daysOld?: number;
+    codeEmailFailed?: boolean;
+    /** How long ago the code was sent; past 60 seconds a resend is allowed. */
+    codeAgeSeconds?: number;
+  } = {},
 ): Promise<{ id: string; email: string }> {
   const id = randomUUID();
   const email = `e2e.${id.slice(0, 8)}@example.com`;
@@ -33,8 +40,9 @@ async function insertPendingLead(
   `;
   const codeHash = createHmac("sha256", serverEnv.VERIFICATION_PEPPER).update(CODE).digest("hex");
   await sql`
-    insert into email_verifications (lead_id, code_hash, expires_at)
-    values (${id}, ${codeHash}, now() + interval '10 minutes')
+    insert into email_verifications (lead_id, code_hash, expires_at, created_at)
+    values (${id}, ${codeHash}, now() + interval '10 minutes',
+      now() - make_interval(secs => ${options.codeAgeSeconds ?? 0}))
   `;
   if (options.codeEmailFailed) {
     await sql`
@@ -57,6 +65,19 @@ function verify(request: APIRequestContext, leadId: string) {
     headers: { Origin: baseUrl },
     data: { leadId, code: CODE },
   });
+}
+
+function resend(request: APIRequestContext, leadId: string) {
+  return request.post("/api/v1/leads/resend", { headers: { Origin: baseUrl }, data: { leadId } });
+}
+
+/** Database sessions currently waiting for a row lock. */
+async function sessionsWaitingOnLocks(): Promise<number> {
+  const [row] = await sql<{ waiting: number }[]>`
+    select count(*)::int as waiting from pg_stat_activity
+    where datname = current_database() and wait_event_type = 'Lock'
+  `;
+  return row.waiting;
 }
 
 test.describe("lead integrity", () => {
@@ -87,6 +108,79 @@ test.describe("lead integrity", () => {
     `;
     expect(row).toEqual({ status: "contacted", email_verified_at: null });
     expect(await eventTypes(lead.id)).not.toContain("verified");
+  });
+
+  test("a verification waiting on a resend's code row never deadlocks with it", async ({
+    request,
+  }) => {
+    const lead = await insertPendingLead();
+    const resender = postgres(databaseUrl, { max: 1, prepare: false, onnotice: () => undefined });
+    let verifying: Promise<APIResponse> | undefined;
+    try {
+      // A resend part-way through, taking its locks in the order that used to deadlock:
+      // the earlier codes first, then the new code, whose foreign key check needs
+      // FOR KEY SHARE on the lead.
+      await resender.begin(async (tx) => {
+        await tx`
+          update email_verifications set consumed_at = now()
+          where lead_id = ${lead.id} and consumed_at is null
+        `;
+        verifying = verify(request, lead.id);
+        // The verification now holds the lead and waits for the code row held here.
+        await expect.poll(sessionsWaitingOnLocks).toBeGreaterThan(0);
+        // Under FOR UPDATE this waits for the verification, which waits for this
+        // transaction, and Postgres aborts one of them as a deadlock.
+        await tx`
+          insert into email_verifications (lead_id, code_hash, expires_at)
+          values (${lead.id}, 'new-code-hash', now() + interval '10 minutes')
+        `;
+      });
+    } finally {
+      await resender.end();
+    }
+    // The resend won; the verification finds its code consumed and changes nothing.
+    const response = await verifying!;
+    expect(response.status()).toBe(410);
+    expect((await response.json()).error.code).toBe("VERIFICATION_EXPIRED");
+    expect(await eventTypes(lead.id)).not.toContain("verified");
+  });
+
+  test("verify and resend racing never fail, and exactly one of them wins", async ({ request }) => {
+    for (let round = 0; round < 10; round++) {
+      await resetRateLimits();
+      const lead = await insertPendingLead({ codeAgeSeconds: 120 });
+      const [verified, resent] = await Promise.all([
+        verify(request, lead.id),
+        resend(request, lead.id),
+      ]);
+      const [row] = await sql<{ status: string }[]>`select status from leads where id = ${lead.id}`;
+      if (row.status === "new") {
+        // The verification won: the resend sees a confirmed email.
+        expect([verified.status(), resent.status()]).toEqual([200, 409]);
+      } else {
+        // The resend won: the verification finds its code consumed or replaced.
+        expect(resent.status()).toBe(200);
+        expect([400, 410]).toContain(verified.status());
+      }
+    }
+  });
+
+  test("two resends at once send one code", async ({ request }) => {
+    const lead = await insertPendingLead({ codeAgeSeconds: 120 });
+    const responses = await Promise.all([resend(request, lead.id), resend(request, lead.id)]);
+    expect(responses.map((response) => response.status()).sort()).toEqual([200, 429]);
+    const [codes] = await sql<{ fresh: number }[]>`
+      select count(*)::int as fresh from email_verifications
+      where lead_id = ${lead.id} and consumed_at is null
+    `;
+    expect(codes.fresh).toBe(1);
+  });
+
+  test("no new code for a lead the team already moved", async ({ request }) => {
+    const lead = await insertPendingLead({ status: "spam", codeAgeSeconds: 120 });
+    const response = await resend(request, lead.id);
+    expect(response.status()).toBe(409);
+    expect(await eventTypes(lead.id)).not.toContain("verification_sent");
   });
 
   test("an integration retry with the same Idempotency-Key gets the first lead", async ({
