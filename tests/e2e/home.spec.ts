@@ -244,11 +244,13 @@ test("on a phone the Call and WhatsApp buttons make way while reading down", asy
   const call = page.getByRole("link", { name: "Call us", exact: true });
   const chat = page.getByRole("link", { name: "Chat with us on WhatsApp", exact: true });
   await expect(call).toBeInViewport();
+  // Scrolling before the buttons listen for it would prove nothing: wait until they do.
+  await expect(call.locator("..")).toHaveAttribute("data-ready", "");
   // Reading down: both slide off screen, so they cover no text or form controls.
   for (let step = 0; step < 6; step++) await page.mouse.wheel(0, 250);
   await expect(call).not.toBeInViewport();
   await expect(chat).not.toBeInViewport();
-  // Any scroll back up brings them back.
+  // The reader's own scroll back up brings them back.
   await page.mouse.wheel(0, -150);
   await expect(call).toBeInViewport();
   await expect(chat).toHaveAttribute("href", /^https:\/\/wa\.me\/\d{10,}\?text=/);
