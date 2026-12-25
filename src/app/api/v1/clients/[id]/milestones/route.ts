@@ -40,6 +40,8 @@ export const PUT = withHandler<{ id: string }>(async (request, { params, request
     if (isMissingReference(error)) return fail(clientNotFound(), requestId);
     throw error;
   }
+  // Deleted while the save waited for the client row.
+  if (!milestones) return fail(clientNotFound(), requestId);
   // A draft client's milestones are not public.
   if (touchesPublicSite(client.status)) expireTag(CLIENTS_TAG);
   return ok({ milestones });

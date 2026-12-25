@@ -315,6 +315,16 @@ describe("PUT /api/v1/clients/:id/milestones", () => {
     expect(response.body.error.code).toBe("NOT_FOUND");
   });
 
+  it("answers 404 when the client is deleted while the save waits for it", async () => {
+    clients.upsertMilestones.mockResolvedValue(null);
+    const response = await call(milestonesRoute.PUT, {
+      method: "PUT",
+      id: ID,
+      body: [{ title: "Discovery" }],
+    });
+    expect(response.status).toBe(404);
+  });
+
   it("replaces the timeline and answers with it", async () => {
     clients.upsertMilestones.mockResolvedValue([{ id: OTHER_ID, title: "Discovery" }]);
     const response = await call(milestonesRoute.PUT, {

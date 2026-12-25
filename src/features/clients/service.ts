@@ -473,12 +473,26 @@ export async function deleteClient(id: string): Promise<Client | null> {
   });
 }
 
-/** Replaces all milestones for a client atomically. */
+/**
+ * Replaces all milestones for a client atomically. Null when the client does not exist (or is
+ * deleted while this waits).
+ *
+ * The client row is locked first (FOR KEY SHARE: it blocks a delete, not an edit), the same row a
+ * client delete locks first. Otherwise this could delete the old milestones, a client delete could
+ * then wait on those rows, and this insert's foreign key check would wait on the deleted client:
+ * a deadlock, and the delete failed with a 500.
+ */
 export async function upsertMilestones(
   clientId: string,
   milestones: Omit<NewClientMilestone, "clientId">[],
-): Promise<ClientMilestone[]> {
+): Promise<ClientMilestone[] | null> {
   return db.transaction(async (tx) => {
+    const [client] = await tx
+      .select({ id: clients.id })
+      .from(clients)
+      .where(eq(clients.id, clientId))
+      .for("key share");
+    if (!client) return null;
     await tx.delete(clientMilestones).where(eq(clientMilestones.clientId, clientId));
     if (milestones.length === 0) return [];
     return tx
